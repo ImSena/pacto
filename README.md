@@ -41,6 +41,10 @@ Os créditos utilizados pela aplicação são exclusivamente fictícios e não p
 - React
 - TypeScript
 - Vite
+- React Router DOM
+- React Context
+- Fetch API
+- CSS nativo
 
 ### Testes
 
@@ -787,7 +791,67 @@ Abra o endereço informado pelo Vite, normalmente:
 http://localhost:5173
 ```
 
-O frontend ainda está em desenvolvimento.
+### Arquitetura do frontend
+
+O frontend utiliza React e TypeScript, organizado em
+camadas com responsabilidades distintas.
+
+| Camada       | Responsabilidade                            |
+| ------------ | ------------------------------------------- |
+| `api`        | Contratos TypeScript e comunicação HTTP.    |
+| `components` | Componentes visuais reutilizáveis.          |
+| `contexts`   | Gerenciamento de estado compartilhado.      |
+| `hooks`      | Abstrações reutilizáveis do React.          |
+| `pages`      | Telas e funcionalidades da aplicação.       |
+| `styles`     | Identidade visual e estilos compartilhados. |
+
+A comunicação com o backend utiliza a Fetch API através
+de um cliente HTTP centralizado.
+
+O cliente oferece suporte a:
+
+- Requisições GET e POST.
+- Contratos TypeScript.
+- Tratamento de erros HTTP.
+- Interpretação de respostas Problem Details.
+- Headers X-Actor-Id e Idempotency-Key.
+- Preservação dos headers de resposta.
+- Cancelamento de consultas através de AbortSignal.
+
+A navegação utiliza React Router DOM com BrowserRouter.
+
+Durante o desenvolvimento, o proxy do Vite encaminha
+requisições destinadas a /api para o Spring Boot.
+
+### Identidade de demonstração
+
+Os participantes são recuperados diretamente do backend
+através do endpoint:
+
+GET /api/users
+
+O endpoint retorna os identificadores UUID e os nomes
+dos usuários persistidos no PostgreSQL.
+
+O React Context disponibiliza o participante ativo
+para toda a aplicação, permitindo alternar entre
+as identidades de demonstração.
+
+A identidade selecionada não representa autenticação
+ou autorização real.
+
+### Navegação
+
+| Rota          | Responsabilidade       |
+| ------------- | ---------------------- |
+| `/`           | Página inicial.        |
+| `/wallet`     | Página da carteira.    |
+| `/challenges` | Página de desafios.    |
+| Demais rotas  | Página não encontrada. |
+
+A estrutura visual e a navegação estão implementadas.
+A integração funcional das páginas de carteira e
+desafios permanece em desenvolvimento.
 
 ## Testes e validação
 
