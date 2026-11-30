@@ -849,9 +849,69 @@ ou autorização real.
 | `/challenges` | Página de desafios.    |
 | Demais rotas  | Página não encontrada. |
 
-A estrutura visual e a navegação estão implementadas.
-A integração funcional das páginas de carteira e
-desafios permanece em desenvolvimento.
+A estrutura visual, a navegação e a integração funcional
+da carteira estão implementadas.
+
+### Dashboard financeiro
+
+A página de carteira disponibiliza uma visão dos créditos
+do participante ativo, utilizando os dados persistidos
+no PostgreSQL.
+
+O dashboard apresenta:
+
+- Saldo disponível.
+- Saldo reservado em custódia.
+- Saldo total.
+- Distribuição proporcional dos créditos.
+- Atualização manual dos saldos.
+
+Os valores são recuperados através do endpoint:
+
+`GET /api/users/{userId}/wallet/balance`
+
+### Extrato contábil
+
+O extrato apresenta os lançamentos registrados no ledger,
+preservando a individualidade de cada movimentação.
+
+| Informação     | Descrição                               |
+| -------------- | --------------------------------------- |
+| Movimentação   | Tipo de transação contábil.             |
+| Conta          | Conta contábil afetada.                 |
+| Data e horário | Momento de registro do lançamento.      |
+| Créditos       | Variação positiva ou negativa na conta. |
+
+A consulta utiliza o endpoint:
+
+`GET /api/users/{userId}/wallet/statement?page=0&size=10`
+
+A paginação é realizada no servidor, utilizando os
+metadados retornados pelo Spring Data.
+
+### Gerenciamento de consultas
+
+As consultas financeiras utilizam hooks especializados:
+
+- `useWalletBalance`
+- `useWalletStatement`
+
+Esses hooks implementam:
+
+- Estados de carregamento, sucesso e erro.
+- Atualização manual de dados.
+- Cancelamento de requisições com AbortController.
+- Proteção contra respostas obsoletas.
+- Isolamento dos dados entre participantes.
+- Recuperação manual após falhas de comunicação.
+
+As consultas de saldo e extrato são independentes,
+permitindo que uma falha não impeça necessariamente
+a apresentação dos demais dados financeiros.
+
+O frontend não realiza movimentações contábeis
+diretamente. O backend permanece responsável pelas
+regras de negócio e pela integridade financeira.
 
 ## Testes e validação
 
