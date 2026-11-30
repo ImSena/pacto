@@ -156,7 +156,7 @@ class ChallengeServiceTest {
         stubDemoUsers();
         stubWallets();
 
-        when(challengeRepository.findById(challengeId))
+        when(challengeRepository.findByIdForUpdate(challengeId))
                 .thenReturn(Optional.of(challenge));
 
         Challenge result = challengeService.accept(
@@ -179,7 +179,7 @@ class ChallengeServiceTest {
 
     @Test
     void shouldRejectAcceptanceByCreator() {
-        when(challengeRepository.findById(challengeId))
+        when(challengeRepository.findByIdForUpdate(challengeId))
                 .thenReturn(Optional.of(challenge));
 
         assertThrows(
@@ -202,7 +202,7 @@ class ChallengeServiceTest {
     void shouldRejectAlreadyAcceptedChallenge() {
         challenge.accept(inviteeId);
 
-        when(challengeRepository.findById(challengeId))
+        when(challengeRepository.findByIdForUpdate(challengeId))
                 .thenReturn(Optional.of(challenge));
 
         assertThrows(
@@ -219,7 +219,7 @@ class ChallengeServiceTest {
 
     @Test
     void shouldRejectNonexistentChallenge() {
-        when(challengeRepository.findById(challengeId))
+        when(challengeRepository.findByIdForUpdate(challengeId))
                 .thenReturn(Optional.empty());
 
         assertThrows(
@@ -239,7 +239,7 @@ class ChallengeServiceTest {
         stubDemoUsers();
         stubWallets();
 
-        when(challengeRepository.findById(challengeId))
+        when(challengeRepository.findByIdForUpdate(challengeId))
                 .thenReturn(Optional.of(challenge));
 
         InsufficientBalanceException exception = new InsufficientBalanceException(

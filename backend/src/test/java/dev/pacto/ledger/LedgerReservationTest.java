@@ -10,7 +10,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -39,7 +38,6 @@ class LedgerReservationTest {
     @Mock
     private LedgerEntryRepository entryRepository;
 
-    @InjectMocks
     private LedgerService ledgerService;
 
     @Captor
@@ -55,6 +53,12 @@ class LedgerReservationTest {
 
     @BeforeEach
     void setUp() {
+        ledgerService = new LedgerService(
+                accountRepository,
+                transactionRepository,
+                entryRepository,
+                new LedgerAccountLocker(accountRepository));
+
         creatorWalletId = UUID.randomUUID();
         inviteeWalletId = UUID.randomUUID();
         challengeId = UUID.randomUUID();
@@ -85,13 +89,21 @@ class LedgerReservationTest {
     }
 
     private void stubAvailableAccounts() {
-        when(accountRepository.findByWalletIdAndType(
+        when(accountRepository.findIdByWalletIdAndType(
                 creatorWalletId,
-                LedgerAccountType.USER_AVAILABLE)).thenReturn(Optional.of(creatorAvailable));
+                LedgerAccountType.USER_AVAILABLE))
+                .thenReturn(Optional.of(creatorAvailable.getId()));
 
-        when(accountRepository.findByWalletIdAndType(
+        when(accountRepository.findIdByWalletIdAndType(
                 inviteeWalletId,
-                LedgerAccountType.USER_AVAILABLE)).thenReturn(Optional.of(inviteeAvailable));
+                LedgerAccountType.USER_AVAILABLE))
+                .thenReturn(Optional.of(inviteeAvailable.getId()));
+
+        when(accountRepository.findByIdForUpdate(creatorAvailable.getId()))
+                .thenReturn(Optional.of(creatorAvailable));
+
+        when(accountRepository.findByIdForUpdate(inviteeAvailable.getId()))
+                .thenReturn(Optional.of(inviteeAvailable));
     }
 
     @Test

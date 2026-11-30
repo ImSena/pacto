@@ -58,7 +58,7 @@ public class ChallengeService {
         public Challenge accept(
                         UUID challengeId,
                         UUID actorId) {
-                Challenge challenge = findChallenge(challengeId);
+                Challenge challenge = findChallengeForUpdate(challengeId);
 
                 challenge.accept(actorId);
 
@@ -86,7 +86,7 @@ public class ChallengeService {
         public Challenge cancel(
                         UUID challengeId,
                         UUID actorId) {
-                Challenge challenge = findChallenge(challengeId);
+                Challenge challenge = findChallengeForUpdate(challengeId);
 
                 challenge.cancel(actorId);
 
@@ -98,7 +98,7 @@ public class ChallengeService {
                         UUID challengeId,
                         UUID actorId,
                         UUID winnerId) {
-                Challenge challenge = findChallenge(challengeId);
+                Challenge challenge = findChallengeForUpdate(challengeId);
 
                 if (!challenge.isParticipant(actorId)) {
                         throw new InvalidChallengeActorException(
@@ -194,9 +194,10 @@ public class ChallengeService {
                                 challenge.getStakePerParticipant());
         }
 
-        private Challenge findChallenge(UUID challengeId) {
-                return challengeRepository.findById(challengeId)
-                                .orElseThrow(() -> new ChallengeNotFoundException(challengeId));
+        private Challenge findChallengeForUpdate(UUID challengeId) {
+                return challengeRepository.findByIdForUpdate(challengeId)
+                        .orElseThrow(() ->
+                                new ChallengeNotFoundException(challengeId));
         }
 
         private Wallet findWallet(UUID userId) {

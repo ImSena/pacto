@@ -88,7 +88,7 @@ class ChallengeConfirmationTest {
     }
 
     private void stubChallenge() {
-        when(challengeRepository.findById(challengeId))
+        when(challengeRepository.findByIdForUpdate(challengeId))
                 .thenReturn(Optional.of(challenge));
     }
 
@@ -411,7 +411,7 @@ class ChallengeConfirmationTest {
 
     @Test
     void shouldRejectUnknownChallenge() {
-        when(challengeRepository.findById(challengeId))
+        when(challengeRepository.findByIdForUpdate(challengeId))
                 .thenReturn(Optional.empty());
 
         assertThrows(

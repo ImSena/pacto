@@ -12,7 +12,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -39,7 +38,6 @@ class LedgerSettlementTest {
     @Mock
     private LedgerEntryRepository entryRepository;
 
-    @InjectMocks
     private LedgerService ledgerService;
 
     @Captor
@@ -58,6 +56,12 @@ class LedgerSettlementTest {
 
     @BeforeEach
     void setUp() {
+        ledgerService = new LedgerService(
+                accountRepository,
+                transactionRepository,
+                entryRepository,
+                new LedgerAccountLocker(accountRepository));
+
         challengeId = UUID.randomUUID();
         operationId = UUID.randomUUID();
 
@@ -102,18 +106,34 @@ class LedgerSettlementTest {
 
     private void stubEscrowAccounts() {
         when(accountRepository
-                .findByChallengeIdAndWalletIdAndType(
+                .findIdByChallengeIdAndWalletIdAndType(
                         challengeId,
                         creatorWalletId,
                         LedgerAccountType.CHALLENGE_ESCROW))
-                .thenReturn(Optional.of(creatorEscrow));
+                .thenReturn(Optional.of(creatorEscrow.getId()));
 
         when(accountRepository
-                .findByChallengeIdAndWalletIdAndType(
+                .findIdByChallengeIdAndWalletIdAndType(
                         challengeId,
                         inviteeWalletId,
                         LedgerAccountType.CHALLENGE_ESCROW))
+                .thenReturn(Optional.of(inviteeEscrow.getId()));
+
+        when(accountRepository.findByIdForUpdate(creatorEscrow.getId()))
+                .thenReturn(Optional.of(creatorEscrow));
+
+        when(accountRepository.findByIdForUpdate(inviteeEscrow.getId()))
                 .thenReturn(Optional.of(inviteeEscrow));
+    }
+
+    private void stubWinnerAvailableAccount(LedgerAccount winnerAvailable) {
+        when(accountRepository.findIdByWalletIdAndType(
+                winnerAvailable.getWalletId(),
+                LedgerAccountType.USER_AVAILABLE))
+                .thenReturn(Optional.of(winnerAvailable.getId()));
+
+        when(accountRepository.findByIdForUpdate(winnerAvailable.getId()))
+                .thenReturn(Optional.of(winnerAvailable));
     }
 
     private UUID stubTransactionSave() {
@@ -148,9 +168,7 @@ class LedgerSettlementTest {
                 ? creatorAvailable
                 : inviteeAvailable;
 
-        when(accountRepository.findByWalletIdAndType(
-                winnerWalletId,
-                LedgerAccountType.USER_AVAILABLE)).thenReturn(Optional.of(winnerAvailable));
+        stubWinnerAvailableAccount(winnerAvailable);
 
         UUID transactionId = stubTransactionSave();
 
@@ -230,6 +248,7 @@ class LedgerSettlementTest {
                 invalidBalance - 20L);
 
         stubEscrowAccounts();
+        stubWinnerAvailableAccount(creatorAvailable);
 
         assertThrows(
                 IllegalStateException.class,
@@ -276,7 +295,7 @@ class LedgerSettlementTest {
     @Test
     void shouldRejectMissingEscrowAccount() {
         when(accountRepository
-                .findByChallengeIdAndWalletIdAndType(
+                .findIdByChallengeIdAndWalletIdAndType(
                         challengeId,
                         creatorWalletId,
                         LedgerAccountType.CHALLENGE_ESCROW))
@@ -292,6 +311,9 @@ class LedgerSettlementTest {
                         creatorWalletId,
                         20L));
 
+        verify(accountRepository).findIdByChallengeIdAndWalletIdAndType(
+                challengeId, creatorWalletId, LedgerAccountType.CHALLENGE_ESCROW);
+        verifyNoMoreInteractions(accountRepository);
         verifyNoInteractions(
                 transactionRepository,
                 entryRepository);
@@ -303,6 +325,7 @@ class LedgerSettlementTest {
         inviteeEscrow.applyDelta(-20L);
 
         stubEscrowAccounts();
+        stubWinnerAvailableAccount(creatorAvailable);
 
         assertThrows(
                 IllegalStateException.class,

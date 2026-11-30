@@ -211,6 +211,107 @@ O repository de idempotência utiliza `SQLErrorCodeSQLExceptionTranslator` para 
 
 Falhas de aquisição de bloqueio, como o SQLSTATE `55P03`, são tratadas como falhas transitórias, retornando HTTP 503 com o header `Retry-After`.
 
+## Controle de concorrência
+
+O PACTO utiliza bloqueios pessimistas no PostgreSQL para
+coordenar operações concorrentes que disputam os mesmos
+recursos, inclusive quando utilizam chaves idempotentes
+diferentes.
+
+### Estratégia de bloqueios
+
+As operações seguem uma hierarquia de aquisição de bloqueios:
+
+1. Registro de idempotência.
+2. Desafio existente.
+3. Contas contábeis em ordem determinística de UUID.
+
+Os bloqueios permanecem ativos até o encerramento da
+transação.
+
+```mermaid
+flowchart TD
+    I[Idempotency Record] --> C[Challenge]
+    C --> L[LedgerAccountLocker]
+    L --> A[Ledger Account A]
+    A --> B[Ledger Account B]
+    B --> T[Commit or Rollback]
+```
+
+### Bloqueio de desafios
+
+As operações de aceite, cancelamento e confirmação utilizam
+consultas com PESSIMISTIC_WRITE.
+
+Isso permite serializar alterações concorrentes sobre um
+mesmo desafio antes de executar as regras de negócio.
+
+O versionamento otimista através de @Version é mantido
+como mecanismo complementar de proteção.
+
+### Bloqueio de contas contábeis
+
+O LedgerAccountLocker centraliza a aquisição dos bloqueios
+das contas utilizadas nas operações financeiras.
+
+Sua implementação:
+
+- Identifica as contas pelos respectivos UUIDs.
+- Remove identificadores duplicados.
+- Ordena os UUIDs pela ordem natural do Java.
+- Adquire os bloqueios pessimistas sequencialmente.
+- Exige uma transação ativa através de Propagation.MANDATORY.
+- Interrompe a operação caso a aquisição de um bloqueio falhe.
+
+As operações de reserva e liquidação utilizam consultas
+escalares para identificar as contas antes de carregar
+suas entidades com bloqueio pessimista.
+
+As operações de concessão inicial, reserva e liquidação
+utilizam a mesma estratégia centralizada de aquisição
+de bloqueios.
+
+A ordenação determinística reduz o risco de deadlocks
+entre operações que disputam contas compartilhadas,
+mas não garante sua inexistência em todos os cenários.
+
+### Idempotência versus concorrência
+
+A idempotência protege contra a repetição de comandos
+que utilizam a mesma chave.
+
+O controle de concorrência protege recursos compartilhados
+entre comandos independentes, mesmo quando utilizam
+chaves diferentes.
+
+Esses mecanismos são complementares e participam das
+mesmas fronteiras transacionais.
+
+### Validação com PostgreSQL real
+
+Os testes de integração verificam:
+
+- Aquisição efetiva de bloqueios pessimistas.
+- Exigência de uma transação ativa.
+- Liberação de bloqueios após rollback.
+- Leitura de saldos atualizados após espera por bloqueios.
+- Aceite e cancelamento concorrentes.
+- Confirmações simultâneas e liquidação única.
+- Reservas concorrentes disputando contas compartilhadas.
+- Timeout de bloqueios JPA e recuperação através de retry.
+- Conservação dos créditos e integridade do ledger.
+
+Os testes utilizam conexões independentes, TransactionTemplate,
+ExecutorService e mecanismos nativos do PostgreSQL, incluindo
+SELECT FOR UPDATE NOWAIT e pg_blocking_pids().
+
+A sobreposição das transações é verificada diretamente
+no banco de dados, evitando depender exclusivamente de
+esperas temporais para simular concorrência.
+
+Não são utilizados mecanismos de sincronização em memória
+como substitutos dos bloqueios transacionais do PostgreSQL.
+
 ## Como executar localmente
 
 ### Pré-requisitos
@@ -386,12 +487,15 @@ npm run build
 - [x] Replay de respostas HTTP.
 - [x] Tratamento de timeouts de idempotência.
 - [x] Testes de integração de idempotência com PostgreSQL real.
+- [x] Bloqueio pessimista de desafios e contas.
+- [x] Ordenação determinística de bloqueios.
+- [x] Testes unitários de ordenação de bloqueios.
+- [x] Testes de integração de bloqueios pessimistas.
+- [x] Testes de concorrência entre comandos independentes.
+- [x] Validação de timeout JPA e recuperação através de retry.
 
 ### Próximas etapas
 
-- [ ] Bloqueio pessimista de desafios e contas.
-- [ ] Ordenação determinística de bloqueios.
-- [ ] Testes de concorrência intensiva.
 - [ ] Ampliação dos testes de retry e integridade do ledger.
 - [ ] Dashboard de saldos e extrato.
 - [ ] Interface de criação e gerenciamento de desafios.
@@ -410,7 +514,8 @@ Este é um projeto educacional e de portfólio.
 - Resultados contestados permanecem com créditos em custódia, sem resolução administrativa nesta versão.
 - Registros idempotentes ainda não possuem política de expiração.
 - Respostas de erro não são persistidas como resultados idempotentes.
-- O controle de concorrência entre operações com chaves diferentes ainda está em desenvolvimento.
+- O controle de concorrência foi validado em cenários de contenção entre duas transações. Testes de concorrência intensiva e benchmarks de desempenho ainda estão pendentes.
+- A ordenação dos bloqueios reduz o risco de deadlocks, mas não elimina todos os possíveis cenários de contenção.
 - O frontend ainda está em desenvolvimento.
 
 O sistema não deve ser utilizado como serviço financeiro de produção.

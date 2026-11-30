@@ -2,7 +2,6 @@ package dev.pacto.ledger;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -25,123 +24,141 @@ public class LedgerService {
         private final LedgerAccountRepository accountRepository;
         private final LedgerTransactionRepository transactionRepository;
         private final LedgerEntryRepository entryRepository;
+        private final LedgerAccountLocker accountLocker;
 
         public LedgerService(
-                        LedgerAccountRepository accountRepository,
-                        LedgerTransactionRepository transactionRepository,
-                        LedgerEntryRepository entryRepository) {
-                this.accountRepository = accountRepository;
-                this.transactionRepository = transactionRepository;
-                this.entryRepository = entryRepository;
+                LedgerAccountRepository accountRepository,
+                LedgerTransactionRepository transactionRepository,
+                LedgerEntryRepository entryRepository,
+                LedgerAccountLocker accountLocker) {
+
+        this.accountRepository = accountRepository;
+        this.transactionRepository = transactionRepository;
+        this.entryRepository = entryRepository;
+        this.accountLocker = accountLocker;
         }
 
-        @Transactional
+       @Transactional
         public UUID postInitialGrant(
-                        UUID businessOperationId,
-                        List<LedgerPostingLine> postings) {
+                UUID businessOperationId,
+                List<LedgerPostingLine> postings) {
+
                 Objects.requireNonNull(
-                                businessOperationId,
-                                "Business operation ID is required");
+                        businessOperationId,
+                        "Business operation ID is required");
 
                 postings = List.copyOf(postings);
 
                 validatePostings(postings);
                 validateInitialGrantAmount(postings);
 
-                Map<UUID, LedgerAccount> accounts = new HashMap<>();
+                List<UUID> accountIds = postings.stream()
+                        .map(LedgerPostingLine::accountId)
+                        .toList();
 
-                for (LedgerPostingLine posting : postings) {
-                        LedgerAccount account = accountRepository
-                                        .findById(posting.accountId())
-                                        .orElseThrow(() -> new IllegalArgumentException(
-                                                        "Ledger account not found: "
-                                                                        + posting.accountId()));
-
-                        accounts.put(account.getId(), account);
-                }
+                Map<UUID, LedgerAccount> accounts =
+                        accountLocker.lockAccounts(accountIds);
 
                 validateInitialGrant(postings, accounts);
                 validateInitialGrantNotPerformed(postings, accounts);
 
                 return persistPostings(
-                                LedgerTransaction.initialGrant(businessOperationId),
-                                postings,
-                                accounts);
+                        LedgerTransaction.initialGrant(businessOperationId),
+                        postings,
+                        accounts);
         }
 
         @Transactional(propagation = Propagation.MANDATORY)
         public UUID reserve(
-                        UUID businessOperationId,
-                        UUID challengeId,
-                        UUID creatorWalletId,
-                        UUID inviteeWalletId,
-                        long stake) {
+                UUID businessOperationId,
+                UUID challengeId,
+                UUID creatorWalletId,
+                UUID inviteeWalletId,
+                long stake) {
+
                 Objects.requireNonNull(businessOperationId);
                 Objects.requireNonNull(challengeId);
                 Objects.requireNonNull(creatorWalletId);
                 Objects.requireNonNull(inviteeWalletId);
 
                 if (stake <= 0) {
+
                         throw new IllegalArgumentException(
-                                        "Stake must be positive");
+                                "Stake must be positive");
                 }
 
                 if (creatorWalletId.equals(inviteeWalletId)) {
+
                         throw new IllegalArgumentException(
-                                        "Reservation requires two different wallets");
+                                "Reservation requires two different wallets");
                 }
 
-                LedgerAccount creatorAvailable = findAvailableAccount(creatorWalletId);
+                UUID creatorAvailableId =
+                        findAvailableAccountId(creatorWalletId);
 
-                LedgerAccount inviteeAvailable = findAvailableAccount(inviteeWalletId);
+                UUID inviteeAvailableId =
+                        findAvailableAccountId(inviteeWalletId);
+
+                Map<UUID, LedgerAccount> lockedAccounts =
+                        accountLocker.lockAccounts(
+                                List.of(
+                                        creatorAvailableId,
+                                        inviteeAvailableId));
+
+                LedgerAccount creatorAvailable =
+                        lockedAccounts.get(creatorAvailableId);
+
+                LedgerAccount inviteeAvailable =
+                        lockedAccounts.get(inviteeAvailableId);
 
                 validateAvailableBalance(creatorAvailable, stake);
                 validateAvailableBalance(inviteeAvailable, stake);
 
                 LedgerAccount creatorEscrow = accountRepository.save(
-                                LedgerAccount.escrow(
-                                                creatorWalletId,
-                                                challengeId));
+                        LedgerAccount.escrow(
+                                creatorWalletId,
+                                challengeId));
 
                 LedgerAccount inviteeEscrow = accountRepository.save(
-                                LedgerAccount.escrow(
-                                                inviteeWalletId,
-                                                challengeId));
+                        LedgerAccount.escrow(
+                                inviteeWalletId,
+                                challengeId));
 
                 List<LedgerPostingLine> postings = List.of(
-                                new LedgerPostingLine(
-                                                creatorAvailable.getId(), -stake),
-                                new LedgerPostingLine(
-                                                creatorEscrow.getId(), stake),
-                                new LedgerPostingLine(
-                                                inviteeAvailable.getId(), -stake),
-                                new LedgerPostingLine(
-                                                inviteeEscrow.getId(), stake));
+                        new LedgerPostingLine(
+                                creatorAvailable.getId(), -stake),
+                        new LedgerPostingLine(
+                                creatorEscrow.getId(), stake),
+                        new LedgerPostingLine(
+                                inviteeAvailable.getId(), -stake),
+                        new LedgerPostingLine(
+                                inviteeEscrow.getId(), stake));
 
                 validatePostings(postings);
 
                 Map<UUID, LedgerAccount> accounts = Map.of(
-                                creatorAvailable.getId(), creatorAvailable,
-                                creatorEscrow.getId(), creatorEscrow,
-                                inviteeAvailable.getId(), inviteeAvailable,
-                                inviteeEscrow.getId(), inviteeEscrow);
+                        creatorAvailable.getId(), creatorAvailable,
+                        creatorEscrow.getId(), creatorEscrow,
+                        inviteeAvailable.getId(), inviteeAvailable,
+                        inviteeEscrow.getId(), inviteeEscrow);
 
                 return persistPostings(
-                                LedgerTransaction.reserve(
-                                                businessOperationId,
-                                                challengeId),
-                                postings,
-                                accounts);
+                        LedgerTransaction.reserve(
+                                businessOperationId,
+                                challengeId),
+                        postings,
+                        accounts);
         }
 
         @Transactional(propagation = Propagation.MANDATORY)
         public UUID settle(
-                        UUID businessOperationId,
-                        UUID challengeId,
-                        UUID creatorWalletId,
-                        UUID inviteeWalletId,
-                        UUID winnerWalletId,
-                        long stake) {
+                UUID businessOperationId,
+                UUID challengeId,
+                UUID creatorWalletId,
+                UUID inviteeWalletId,
+                UUID winnerWalletId,
+                long stake) {
+
                 Objects.requireNonNull(businessOperationId);
                 Objects.requireNonNull(challengeId);
                 Objects.requireNonNull(creatorWalletId);
@@ -149,64 +166,76 @@ public class LedgerService {
                 Objects.requireNonNull(winnerWalletId);
 
                 if (stake <= 0) {
+
                         throw new IllegalArgumentException(
-                                        "Stake must be positive");
+                                "Stake must be positive");
                 }
 
                 if (creatorWalletId.equals(inviteeWalletId)) {
+
                         throw new IllegalArgumentException(
-                                        "Settlement requires two different wallets");
+                                "Settlement requires two different wallets");
                 }
 
                 if (!winnerWalletId.equals(creatorWalletId)
-                                && !winnerWalletId.equals(inviteeWalletId)) {
+                        && !winnerWalletId.equals(inviteeWalletId)) {
+
                         throw new IllegalArgumentException(
-                                        "Winner must be a challenge participant");
+                                "Winner must be a challenge participant");
                 }
 
                 long payout = Math.multiplyExact(stake, 2L);
 
-                LedgerAccount creatorEscrow = findEscrowAccount(
-                                challengeId,
-                                creatorWalletId);
+                UUID creatorEscrowId = findEscrowAccountId(
+                        challengeId,
+                        creatorWalletId);
 
-                LedgerAccount inviteeEscrow = findEscrowAccount(
-                                challengeId,
-                                inviteeWalletId);
+                UUID inviteeEscrowId = findEscrowAccountId(
+                        challengeId,
+                        inviteeWalletId);
+
+                UUID winnerAvailableId =
+                        findAvailableAccountId(winnerWalletId);
+
+                Map<UUID, LedgerAccount> lockedAccounts =
+                        accountLocker.lockAccounts(
+                                List.of(
+                                        creatorEscrowId,
+                                        inviteeEscrowId,
+                                        winnerAvailableId));
+
+                LedgerAccount creatorEscrow =
+                        lockedAccounts.get(creatorEscrowId);
+
+                LedgerAccount inviteeEscrow =
+                        lockedAccounts.get(inviteeEscrowId);
+
+                LedgerAccount winnerAvailable =
+                        lockedAccounts.get(winnerAvailableId);
 
                 validateEscrowBalance(creatorEscrow, stake);
                 validateEscrowBalance(inviteeEscrow, stake);
 
-                LedgerAccount winnerAvailable = findAvailableAccount(winnerWalletId);
-
                 Math.addExact(
-                                winnerAvailable.getBalance(),
-                                payout);
+                        winnerAvailable.getBalance(),
+                        payout);
 
                 List<LedgerPostingLine> postings = List.of(
-                                new LedgerPostingLine(
-                                                creatorEscrow.getId(),
-                                                -stake),
-                                new LedgerPostingLine(
-                                                inviteeEscrow.getId(),
-                                                -stake),
-                                new LedgerPostingLine(
-                                                winnerAvailable.getId(),
-                                                payout));
+                        new LedgerPostingLine(
+                                creatorEscrow.getId(), -stake),
+                        new LedgerPostingLine(
+                                inviteeEscrow.getId(), -stake),
+                        new LedgerPostingLine(
+                                winnerAvailable.getId(), payout));
 
                 validatePostings(postings);
 
-                Map<UUID, LedgerAccount> accounts = Map.of(
-                                creatorEscrow.getId(), creatorEscrow,
-                                inviteeEscrow.getId(), inviteeEscrow,
-                                winnerAvailable.getId(), winnerAvailable);
-
                 return persistPostings(
-                                LedgerTransaction.settle(
-                                                businessOperationId,
-                                                challengeId),
-                                postings,
-                                accounts);
+                        LedgerTransaction.settle(
+                                businessOperationId,
+                                challengeId),
+                        postings,
+                        lockedAccounts);
         }
 
         private UUID persistPostings(
@@ -331,14 +360,33 @@ public class LedgerService {
                 }
         }
 
-        private LedgerAccount findAvailableAccount(UUID walletId) {
+        private UUID findAvailableAccountId(UUID walletId) {
+
                 return accountRepository
-                                .findByWalletIdAndType(
-                                                walletId,
-                                                LedgerAccountType.USER_AVAILABLE)
-                                .orElseThrow(() -> new IllegalStateException(
-                                                "Available ledger account not found for wallet: "
-                                                                + walletId));
+                        .findIdByWalletIdAndType(
+                                walletId,
+                                LedgerAccountType.USER_AVAILABLE)
+                        .orElseThrow(() ->
+                                new IllegalStateException(
+                                        "Available ledger account not found for wallet: "
+                                                + walletId));
+        }
+
+        private UUID findEscrowAccountId(
+                UUID challengeId,
+                UUID walletId) {
+
+                return accountRepository
+                        .findIdByChallengeIdAndWalletIdAndType(
+                                challengeId,
+                                walletId,
+                                LedgerAccountType.CHALLENGE_ESCROW)
+                        .orElseThrow(() ->
+                                new IllegalStateException(
+                                        "Escrow account not found for challenge: "
+                                                + challengeId
+                                                + " and wallet: "
+                                                + walletId));
         }
 
         private void validateAvailableBalance(
@@ -350,21 +398,6 @@ public class LedgerService {
                                         account.getBalance(),
                                         -amount);
                 }
-        }
-
-        private LedgerAccount findEscrowAccount(
-                        UUID challengeId,
-                        UUID walletId) {
-                return accountRepository
-                                .findByChallengeIdAndWalletIdAndType(
-                                                challengeId,
-                                                walletId,
-                                                LedgerAccountType.CHALLENGE_ESCROW)
-                                .orElseThrow(() -> new IllegalStateException(
-                                                "Escrow account not found for challenge: "
-                                                                + challengeId
-                                                                + " and wallet: "
-                                                                + walletId));
         }
 
         private void validateEscrowBalance(

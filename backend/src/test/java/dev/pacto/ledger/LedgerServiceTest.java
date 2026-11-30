@@ -12,6 +12,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.*;
 
 class LedgerServiceTest {
@@ -38,7 +42,8 @@ class LedgerServiceTest {
         ledgerService = new LedgerService(
                 accountRepository,
                 transactionRepository,
-                entryRepository);
+                entryRepository,
+                new LedgerAccountLocker(accountRepository));
 
         issuanceAccountId = UUID.randomUUID();
         availableAccountId = UUID.randomUUID();
@@ -319,7 +324,7 @@ class LedgerServiceTest {
         when(account.getType())
                 .thenReturn(accountType);
 
-        when(accountRepository.findById(accountId))
+        when(accountRepository.findByIdForUpdate(accountId))
                 .thenReturn(Optional.of(account));
 
         return account;
