@@ -1,26 +1,30 @@
 # PACTO
 
-**Plataforma de desafios com créditos fictícios, desenvolvida para estudar idempotência, concorrência e integridade transacional.**
+**Plataforma de desafios com créditos fictícios, desenvolvida com foco em idempotência, concorrência, consistência de dados e integridade transacional.**
 
 ## Sobre o projeto
 
-O PACTO é uma aplicação full stack em desenvolvimento, na qual dois participantes podem criar desafios, reservar créditos fictícios e confirmar resultados.
+O PACTO é uma aplicação full stack em desenvolvimento, na qual participantes podem criar desafios, reservar créditos fictícios e confirmar resultados.
 
-O principal objetivo é demonstrar conceitos de engenharia de software relacionados à confiabilidade de operações, incluindo:
+O principal objetivo do projeto é explorar e demonstrar conceitos de engenharia de software relacionados à confiabilidade de sistemas que processam operações financeiras, incluindo:
 
 - Idempotência persistente de requisições HTTP.
 - Transações ACID e rollback.
-- Controle de concorrência com PostgreSQL.
-- Bloqueios pessimistas e restrições de unicidade.
-- Ledger contábil imutável com lançamentos balanceados.
-- Integridade de dados sob falhas e requisições simultâneas.
+- Controle de concorrência no banco de dados.
+- Bloqueios pessimistas e otimistas.
+- Prevenção de movimentações financeiras duplicadas.
+- Ledger contábil com lançamentos balanceados.
+- Recuperação de operações após falhas transitórias.
+- Preservação do estado persistido após retries.
 - Testes automatizados utilizando PostgreSQL real.
 
-O sistema utiliza uma arquitetura monolítica modular, sem microserviços, priorizando simplicidade arquitetural, consistência e confiabilidade.
+O sistema utiliza uma arquitetura monolítica modular, priorizando simplicidade arquitetural, consistência, isolamento de responsabilidades e confiabilidade transacional.
+
+Os créditos utilizados pela aplicação são exclusivamente fictícios e não possuem valor monetário.
 
 ## Tecnologias
 
-**Backend**
+### Backend
 
 - Java 21
 - Spring Boot 4
@@ -32,13 +36,13 @@ O sistema utiliza uma arquitetura monolítica modular, sem microserviços, prior
 - PostgreSQL 17
 - Flyway
 
-**Frontend**
+### Frontend
 
 - React
 - TypeScript
 - Vite
 
-**Testes**
+### Testes
 
 - JUnit 5
 - Mockito
@@ -46,25 +50,39 @@ O sistema utiliza uma arquitetura monolítica modular, sem microserviços, prior
 - Testcontainers
 - Java HttpClient
 
-**Infraestrutura**
+### Infraestrutura
 
+- Docker
 - Docker Compose
 - Git
 - GitHub
 
 ## Fluxo de negócio
 
-1. Dois usuários de demonstração recebem 100 créditos fictícios cada.
-2. Um participante cria um desafio com uma contribuição inteira positiva.
-3. O destinatário aceita o desafio.
-4. O sistema reserva atomicamente os créditos dos dois participantes.
-5. Cada participante confirma quem venceu.
-6. Se ambos concordarem, os créditos reservados são transferidos para o vencedor.
-7. Se discordarem, os créditos permanecem bloqueados em custódia.
+O MVP utiliza dois participantes de demonstração, cada um com um saldo inicial de 100 créditos fictícios.
+
+O fluxo principal consiste nas seguintes etapas:
+
+1. Um participante cria um desafio com uma contribuição inteira positiva.
+2. O destinatário aceita o desafio.
+3. O sistema reserva atomicamente os créditos dos dois participantes.
+4. Cada participante confirma quem venceu.
+5. Se ambos concordarem, os créditos reservados são transferidos para o vencedor.
+6. Se discordarem, o desafio entra em disputa e os créditos permanecem em custódia.
 
 O criador também pode cancelar um desafio enquanto ele estiver aberto, antes do aceite.
 
-Exemplo: Bruno e Lucas começam com 100 créditos cada. Ambos reservam 20 para um desafio. Se Bruno for confirmado como vencedor pelos dois, ele terminará com 120 créditos disponíveis e Lucas com 80.
+### Exemplo de movimentação financeira
+
+Bruno e Lucas começam com 100 créditos cada. Ambos participam de um desafio com uma contribuição de 20 créditos.
+
+| Operação                      | Bruno | Lucas | Custódia |
+| ----------------------------- | ----: | ----: | -------: |
+| Saldo inicial                 |   100 |   100 |        0 |
+| Aceite do desafio             |    80 |    80 |       40 |
+| Liquidação com Bruno vencedor |   120 |    80 |        0 |
+
+Durante todo o ciclo de vida do desafio, os 200 créditos dos participantes são conservados.
 
 ### Estados de um desafio
 
@@ -81,19 +99,31 @@ stateDiagram-v2
     DISPUTED --> [*]
 ```
 
+| Estado            | Descrição                                                       |
+| ----------------- | --------------------------------------------------------------- |
+| `OPEN`            | Desafio criado e aguardando aceite.                             |
+| `ACCEPTED`        | Desafio aceito e créditos reservados.                           |
+| `AWAITING_RESULT` | Uma confirmação de resultado foi registrada.                    |
+| `SETTLED`         | Resultado confirmado pelos participantes e créditos liquidados. |
+| `DISPUTED`        | Confirmações divergentes e créditos mantidos em custódia.       |
+| `CANCELLED`       | Desafio cancelado antes do aceite.                              |
+
 ## Arquitetura
 
-O backend é um monólito modular Spring Boot organizado por responsabilidades de domínio:
+O backend é um monólito modular Spring Boot, organizado por responsabilidades de domínio.
 
-- `user`: usuários e identidades de demonstração.
-- `challenge`: ciclo de vida dos desafios, aceite, cancelamento, confirmações e disputas.
-- `wallet`: carteiras, contas, saldos e custódia.
-- `ledger`: transações contábeis, lançamentos, reservas e liquidações.
-- `idempotency`: aquisição de chaves idempotentes, identificação de payloads e recuperação de respostas persistidas.
+| Módulo        | Responsabilidade                                                |
+| ------------- | --------------------------------------------------------------- |
+| `user`        | Usuários e identidades de demonstração.                         |
+| `challenge`   | Ciclo de vida dos desafios e transições de estado.              |
+| `wallet`      | Carteiras, contas e consulta de saldos.                         |
+| `ledger`      | Transações contábeis, lançamentos, reservas e liquidações.      |
+| `idempotency` | Aquisição de chaves, hashing de comandos e replay de respostas. |
+| `demo`        | Inicialização dos dados de demonstração.                        |
 
 A persistência utiliza PostgreSQL, com esquema gerenciado por migrations Flyway.
 
-O frontend utiliza React e TypeScript, com integração à API REST prevista nas próximas etapas do desenvolvimento.
+O frontend utiliza React e TypeScript, com integração à API REST em desenvolvimento.
 
 ### Visão arquitetural
 
@@ -104,6 +134,7 @@ flowchart TD
     Idempotency[Idempotency Service]
     Challenge[Challenge Service]
     Ledger[Ledger Service]
+    Locker[Ledger Account Locker]
     JDBC[JdbcTemplate]
     JPA[Spring Data JPA / Hibernate]
     DB[(PostgreSQL)]
@@ -114,22 +145,83 @@ flowchart TD
     Idempotency --> Challenge
     Challenge --> Ledger
     Challenge --> JPA
+    Ledger --> Locker
     Ledger --> JPA
+    Locker --> JPA
     JDBC --> DB
     JPA --> DB
 ```
 
+### Decisões arquiteturais
+
+O projeto prioriza:
+
+- Separação entre regras de negócio e infraestrutura.
+- Transações gerenciadas pelo Spring.
+- PostgreSQL como fonte de verdade do estado persistido.
+- Integridade financeira garantida por regras de domínio, transações e restrições de persistência.
+- Ausência de dependências distribuídas desnecessárias.
+- Testabilidade das operações críticas.
+
+Não são utilizados microserviços, Redis ou mecanismos de sincronização distribuída nesta versão.
+
 ## Ledger e integridade transacional
 
-As movimentações contábeis são registradas em um ledger imutável, utilizando lançamentos balanceados e saldos materializados reconciliáveis.
+As movimentações financeiras são registradas em um ledger contábil, utilizando lançamentos balanceados, histórico de operações e saldos materializados reconciliáveis.
+
+O histórico de lançamentos é preservado pelas operações de negócio, permitindo auditar a origem e o destino dos créditos.
+
+### Tipos de contas contábeis
+
+| Tipo               | Responsabilidade                                     |
+| ------------------ | ---------------------------------------------------- |
+| `SYSTEM_ISSUANCE`  | Conta responsável pela emissão inicial dos créditos. |
+| `USER_AVAILABLE`   | Créditos disponíveis de um participante.             |
+| `CHALLENGE_ESCROW` | Créditos reservados para um desafio específico.      |
+
+### Tipos de transações contábeis
+
+| Tipo            | Responsabilidade                                        |
+| --------------- | ------------------------------------------------------- |
+| `INITIAL_GRANT` | Concessão inicial de créditos.                          |
+| `RESERVE`       | Transferência de créditos disponíveis para custódia.    |
+| `SETTLE`        | Transferência dos créditos em custódia para o vencedor. |
+
+### Exemplo de reserva
+
+Uma reserva de 20 créditos por participante produz quatro lançamentos:
+
+| Conta              | Movimentação |
+| ------------------ | -----------: |
+| Bruno — disponível |          -20 |
+| Bruno — custódia   |          +20 |
+| Lucas — disponível |          -20 |
+| Lucas — custódia   |          +20 |
+| **Total**          |        **0** |
+
+### Exemplo de liquidação
+
+Caso Bruno seja confirmado como vencedor:
+
+| Conta              | Movimentação |
+| ------------------ | -----------: |
+| Bruno — custódia   |          -20 |
+| Lucas — custódia   |          -20 |
+| Bruno — disponível |          +40 |
+| **Total**          |        **0** |
+
+### Invariantes financeiras
 
 O sistema possui mecanismos para preservar as seguintes invariantes:
 
 - A soma dos lançamentos de cada transação contábil deve ser igual a zero.
 - Os saldos materializados devem corresponder aos respectivos lançamentos.
 - Contas sujeitas à restrição de saldo não podem apresentar valores negativos.
+- Os créditos dos participantes devem ser conservados.
 - Reservas e liquidações devem ocorrer atomicamente.
-- Falhas durante operações financeiras devem provocar rollback.
+- Um desafio aceito não pode produzir reservas duplicadas.
+- Uma liquidação não pode pagar o vencedor mais de uma vez.
+- Falhas transacionais devem provocar rollback dos efeitos da operação.
 - Desafios contestados devem manter os créditos em custódia.
 - Retries de comandos bem-sucedidos não devem duplicar movimentações financeiras.
 
@@ -138,6 +230,8 @@ As operações críticas são executadas dentro de transações gerenciadas pelo
 ## Idempotência persistente
 
 Todos os comandos de alteração de desafios são protegidos por chaves idempotentes persistidas no PostgreSQL.
+
+O mecanismo permite que o cliente repita um comando sem executar novamente seus efeitos de negócio quando a operação original já foi concluída com sucesso.
 
 ### Endpoints protegidos
 
@@ -155,33 +249,69 @@ X-Actor-Id: <user-uuid>
 Idempotency-Key: <unique-command-key>
 ```
 
-Cada chave é identificada pela combinação de:
+A chave idempotente deve ser reutilizada pelo cliente ao repetir o mesmo comando.
+
+### Escopo da chave
+
+Cada registro idempotente é identificado pela combinação de:
 
 - Identificador do usuário.
 - Tipo de operação.
 - Chave idempotente.
 
-O sistema utiliza SHA-256 sobre uma representação canonicalizada dos parâmetros do comando para identificar payloads semanticamente equivalentes.
+Uma mesma chave textual pode ser utilizada em operações ou por atores diferentes, respeitando seus respectivos escopos.
+
+### Identificação de payloads
+
+O sistema utiliza SHA-256 sobre uma representação canonicalizada dos parâmetros do comando.
+
+Essa estratégia permite identificar comandos semanticamente equivalentes, independentemente de determinadas diferenças na representação original do JSON.
 
 Por exemplo, contribuições representadas como `20` e `20.0` produzem o mesmo hash quando correspondem ao mesmo comando válido.
 
 ### Comportamento das requisições
 
-| Cenário                              | Comportamento                    |
-| ------------------------------------ | -------------------------------- |
-| Nova chave válida                    | Executa a operação               |
-| Chave persistida e mesmo payload     | Retorna a resposta original      |
-| Chave persistida e payload diferente | HTTP 409 Conflict                |
-| Chave ausente ou inválida            | HTTP 400 Bad Request             |
-| Usuário inexistente                  | HTTP 403 Forbidden               |
-| Timeout de bloqueio tratado          | HTTP 503 Service Unavailable     |
-| Falha durante a transação            | Rollback dos efeitos da operação |
+| Cenário                              | Comportamento                     |
+| ------------------------------------ | --------------------------------- |
+| Nova chave válida                    | Executa a operação.               |
+| Chave persistida e mesmo payload     | Retorna a resposta original.      |
+| Chave persistida e payload diferente | HTTP 409 Conflict.                |
+| Chave ausente ou inválida            | HTTP 400 Bad Request.             |
+| Usuário inexistente                  | HTTP 403 Forbidden.               |
+| Timeout de bloqueio tratado          | HTTP 503 Service Unavailable.     |
+| Falha durante a transação            | Rollback dos efeitos da operação. |
 
-Na implementação atual, somente respostas bem-sucedidas são persistidas.
+Na implementação atual, somente respostas bem-sucedidas são persistidas como resultados idempotentes.
 
-O replay preserva o status HTTP original, o conteúdo semântico da resposta JSON e, nas operações de criação, o header `Location`.
+O replay preserva:
 
-Uma resposta recuperada representa o resultado histórico do comando, não necessariamente o estado atual do recurso.
+- Status HTTP original.
+- Conteúdo semântico da resposta JSON.
+- Header `Location` nas operações de criação.
+
+A resposta recuperada representa o resultado histórico do comando, não necessariamente o estado atual do recurso.
+
+### Fluxo de execução
+
+```mermaid
+flowchart TD
+    A[Receive command] --> B[Validate actor, key and payload]
+    B --> C[Acquire idempotency record]
+    C --> D{Record already completed?}
+
+    D -->|Yes| E{Same payload hash?}
+    E -->|Yes| F[Replay persisted response]
+    E -->|No| G[HTTP 409 Conflict]
+
+    D -->|No| H[Execute business operation]
+    H --> I{Operation successful?}
+
+    I -->|Yes| J[Persist response]
+    J --> K[Commit transaction]
+    K --> L[Return response]
+
+    I -->|No| M[Rollback transaction]
+```
 
 ### Garantias transacionais
 
@@ -193,39 +323,116 @@ A implementação utiliza:
 - `INSERT ON CONFLICT DO NOTHING`.
 - `SELECT FOR UPDATE`.
 - Isolamento `READ COMMITTED`.
-- Persistência de respostas em `JSONB`.
-- Timeout de bloqueio configurado por transação.
+- Persistência das respostas em `JSONB`.
+- Timeout de bloqueio configurado localmente na transação.
 - Rollback compartilhado entre idempotência e operações financeiras.
 
-Não são utilizados Redis, caches distribuídos ou mecanismos de sincronização em memória para coordenar a idempotência.
+Não são utilizados caches distribuídos ou mecanismos de sincronização em memória para coordenar a idempotência.
 
 ### Decisões de persistência
 
 O projeto utiliza Spring Data JPA para persistência das entidades de domínio e `JdbcTemplate` para o módulo de idempotência.
 
-Essa abordagem permite controlar explicitamente a execução de instruções SQL específicas do PostgreSQL, sem abrir mão do gerenciamento transacional do Spring.
+Essa abordagem permite controlar explicitamente instruções SQL específicas do PostgreSQL, mantendo o gerenciamento transacional do Spring.
 
 Ambas as tecnologias compartilham o mesmo `DataSource` e participam da mesma transação.
 
 O repository de idempotência utiliza `SQLErrorCodeSQLExceptionTranslator` para traduzir erros específicos do PostgreSQL.
 
-Falhas de aquisição de bloqueio, como o SQLSTATE `55P03`, são tratadas como falhas transitórias, retornando HTTP 503 com o header `Retry-After`.
+Falhas transitórias de aquisição de bloqueio, como o SQLSTATE `55P03`, são tratadas através do contrato HTTP 503 com o header `Retry-After`.
 
 ## Controle de concorrência
 
-O PACTO utiliza bloqueios pessimistas no PostgreSQL para
-coordenar operações concorrentes que disputam os mesmos
-recursos, inclusive quando utilizam chaves idempotentes
-diferentes.
+O PACTO utiliza bloqueios pessimistas no PostgreSQL para coordenar operações concorrentes que disputam os mesmos recursos, inclusive quando utilizam chaves idempotentes diferentes.
 
-### Testes de alta concorrência
+### Estratégia de bloqueios
 
-O PACTO possui testes de integração que submetem a API
-a múltiplas requisições concorrentes, utilizando PostgreSQL
-real e transações independentes.
+As operações críticas seguem uma hierarquia de aquisição de bloqueios:
 
-Os testes verificam a combinação entre idempotência
-persistente, bloqueios pessimistas e integridade do ledger.
+1. Registro de idempotência.
+2. Desafio existente.
+3. Contas contábeis em ordem determinística de UUID.
+
+Os bloqueios permanecem ativos até o encerramento da transação.
+
+```mermaid
+flowchart TD
+    I[Idempotency Record]
+    C[Challenge]
+    L[Ledger Account Locker]
+    A[First Ledger Account]
+    B[Next Ledger Account]
+    T[Commit or Rollback]
+
+    I --> C
+    C --> L
+    L --> A
+    A --> B
+    B --> T
+```
+
+### Bloqueio de desafios
+
+As operações de aceite, cancelamento e confirmação utilizam consultas com `PESSIMISTIC_WRITE`.
+
+Isso permite serializar alterações concorrentes sobre um mesmo desafio antes da execução das regras de negócio.
+
+O versionamento otimista através de `@Version` é mantido como mecanismo complementar de proteção.
+
+### Bloqueio de contas contábeis
+
+O `LedgerAccountLocker` centraliza a aquisição dos bloqueios das contas utilizadas nas operações financeiras.
+
+Sua implementação:
+
+- Recebe os identificadores das contas.
+- Remove UUIDs duplicados.
+- Ordena os UUIDs pela ordem natural do Java.
+- Adquire os bloqueios pessimistas sequencialmente.
+- Exige uma transação ativa através de `Propagation.MANDATORY`.
+- Interrompe a operação caso a aquisição de um bloqueio falhe.
+
+As operações de reserva e liquidação utilizam consultas escalares para identificar as contas antes de carregar suas entidades com bloqueio pessimista.
+
+As operações de concessão inicial, reserva e liquidação utilizam a estratégia centralizada de aquisição de bloqueios.
+
+A ordenação determinística reduz o risco de deadlocks entre operações que disputam contas compartilhadas, mas não garante sua inexistência em todos os cenários possíveis.
+
+### Idempotência versus concorrência
+
+Idempotência e controle de concorrência são mecanismos complementares.
+
+| Mecanismo                | Responsabilidade                                                    |
+| ------------------------ | ------------------------------------------------------------------- |
+| Idempotência             | Impedir a execução duplicada de um comando bem-sucedido.            |
+| Controle de concorrência | Proteger recursos compartilhados entre comandos independentes.      |
+| Atomicidade              | Impedir a persistência parcial de uma operação.                     |
+| Ledger                   | Registrar e permitir a reconciliação das movimentações financeiras. |
+
+Esses mecanismos atuam dentro das mesmas fronteiras transacionais.
+
+### Timeouts e falhas transitórias
+
+A aquisição de bloqueios possui um timeout configurado de cinco segundos por tentativa de aquisição.
+
+O serviço de idempotência também possui um timeout transacional configurado de 15 segundos, cuja aplicação depende dos mecanismos de gerenciamento transacional e das operações executadas.
+
+Falhas transitórias de bloqueio tratadas pela aplicação retornam:
+
+```http
+HTTP/1.1 503 Service Unavailable
+Retry-After: 1
+```
+
+O cliente deve aguardar antes de repetir o comando com a mesma chave idempotente e o mesmo payload.
+
+## Testes de alta concorrência
+
+A aplicação possui testes de integração que submetem a API a múltiplas requisições concorrentes, utilizando PostgreSQL real, chamadas HTTP e transações independentes.
+
+Os testes verificam a combinação entre idempotência persistente, bloqueios pessimistas e integridade do ledger.
+
+### Cenários validados
 
 | Cenário                                 | Requisições | HTTP 200 | HTTP 409 | Reservas |
 | --------------------------------------- | ----------: | -------: | -------: | -------: |
@@ -234,160 +441,268 @@ persistente, bloqueios pessimistas e integridade do ledger.
 | Mesmo desafio, mesma chave              |          20 |       20 |        0 |        1 |
 | Desafios distintos, saldo compartilhado |          20 |        5 |       15 |        5 |
 
-Cada cenário é executado de maneira independente, com
-o banco de dados reinicializado.
+Cada cenário é executado de maneira independente, com o banco de testes reinicializado.
 
-No cenário de saldo compartilhado, cada participante possui
-100 créditos iniciais e cada desafio exige 20 créditos.
+Os resultados representam cenários de contenção controlada, nos quais as operações são processadas dentro dos timeouts configurados.
+
+### Mesmo desafio e chaves distintas
+
+Múltiplas requisições tentam aceitar o mesmo desafio utilizando chaves idempotentes diferentes.
+
+Somente uma operação consegue realizar a transição de estado e efetivar a reserva financeira.
+
+As demais são rejeitadas sem produzir efeitos financeiros adicionais.
+
+### Mesmo desafio e mesma chave
+
+Vinte requisições tentam executar o mesmo comando utilizando uma única chave idempotente.
+
+Uma requisição executa a operação original, enquanto as demais recuperam a resposta persistida.
+
+O resultado é uma única reserva financeira e vinte respostas bem-sucedidas.
+
+### Desafios distintos e saldo compartilhado
+
+Vinte desafios independentes disputam o saldo dos mesmos participantes.
+
+Cada participante possui 100 créditos iniciais, e cada desafio exige 20 créditos.
+
 Somente cinco reservas podem ser efetivadas.
+
+| Informação                                 | Resultado esperado |
+| ------------------------------------------ | -----------------: |
+| Desafios aceitos                           |                  5 |
+| Desafios rejeitados por saldo insuficiente |                 15 |
+| Créditos disponíveis                       |                  0 |
+| Créditos em custódia                       |                200 |
+| Reservas financeiras                       |                  5 |
+| Lançamentos de reserva                     |                 20 |
+
+O cenário também alterna os papéis de criador e convidado para exercitar a ordenação determinística dos bloqueios contábeis.
 
 ### Infraestrutura de testes concorrentes
 
-A classe auxiliar `ConcurrentHttpRace` centraliza a
-coordenação das requisições concorrentes.
+A classe auxiliar `ConcurrentHttpRace` centraliza a coordenação das requisições concorrentes.
 
 A infraestrutura utiliza:
 
-- ExecutorService para gerenciamento dos workers.
-- CountDownLatch para sincronização das requisições.
-- Java HttpClient para chamadas HTTP reais.
+- `ExecutorService` para gerenciamento dos workers.
+- `CountDownLatch` para sincronização das requisições.
+- Java `HttpClient` para chamadas HTTP reais.
 - Conexões JDBC independentes.
 - Bloqueios temporários para sincronizar a contenção.
-- Consultas recursivas utilizando pg_blocking_pids().
+- Consultas recursivas utilizando `pg_blocking_pids()`.
 - Timeouts explícitos para execução e coleta dos resultados.
 - PostgreSQL 17 isolado através de Testcontainers.
 
-O pool de conexões é dimensionado exclusivamente no
-ambiente de testes para permitir até 20 transações
-concorrentes sem introduzir contenção artificial no pool.
+O pool de conexões é dimensionado exclusivamente no ambiente de testes para comportar vinte transações concorrentes.
 
-A contenção é comprovada diretamente no PostgreSQL,
-em vez de depender exclusivamente da execução simultânea
-de threads ou de esperas temporais.
+A contenção é verificada diretamente no PostgreSQL, evitando depender exclusivamente da execução simultânea de threads ou de esperas temporais.
 
-### Auditoria das invariantes financeiras
+## Recuperação de falhas e retries
 
-Após cada cenário, consultas SQL independentes verificam:
+O PACTO utiliza idempotência persistente e transações atômicas para permitir a recuperação segura de comandos quando o cliente desconhece o resultado de uma operação.
+
+### Estratégia de recuperação
+
+```mermaid
+flowchart TD
+    A[Original command] --> B{Transaction outcome}
+
+    B -->|Committed| C[Persisted response]
+    B -->|Rolled back| D[No committed command effects]
+
+    C --> E[Retry with same key and payload]
+    D --> F[Retry with same key and payload]
+
+    E --> G[Replay original response]
+    F --> H[Execute command again if valid]
+
+    G --> I[Single financial effect]
+    H --> I
+```
+
+### Retry após falhas transitórias
+
+Quando uma operação sofre rollback, seus efeitos financeiros, alterações de estado e registros idempotentes são revertidos.
+
+Uma nova tentativa pode executar o comando caso suas condições de negócio continuem válidas.
+
+Os testes de integração validam:
+
+- Timeout durante a aquisição de bloqueios contábeis.
+- Retorno HTTP 503 com o header `Retry-After`.
+- Rollback integral de uma liquidação interrompida.
+- Recuperação após liberação do recurso bloqueado.
+- Liquidação única após sucessivas tentativas.
+- Igualdade do estado persistido antes e depois da operação revertida.
+
+### Retry após commit
+
+Quando uma operação já foi confirmada no banco, repetir o comando com a mesma chave e o mesmo payload recupera a resposta histórica armazenada.
+
+O comando não é executado novamente.
+
+Os testes simulam o descarte da resposta original pelo cliente, verificam o commit diretamente no PostgreSQL e realizam novas tentativas.
+
+O conteúdo persistido deve permanecer inalterado após cada replay.
+
+### Replay durante o ciclo de vida
+
+As respostas idempotentes representam o resultado original do comando, independentemente do estado atual do desafio.
+
+| Comando original                | Resposta histórica           |
+| ------------------------------- | ---------------------------- |
+| Criação                         | HTTP 201 — `OPEN`            |
+| Aceite                          | HTTP 200 — `ACCEPTED`        |
+| Primeira confirmação            | HTTP 200 — `AWAITING_RESULT` |
+| Segunda confirmação concordante | HTTP 200 — `SETTLED`         |
+| Cancelamento                    | HTTP 200 — `CANCELLED`       |
+
+Mesmo após a liquidação de um desafio, repetir sua requisição original de criação deve retornar a resposta histórica com estado `OPEN`.
+
+O estado atual permanece `SETTLED`.
+
+Para consultar o estado atualizado do recurso, o cliente deve utilizar os endpoints de consulta.
+
+Os testes de ciclo de vida validam ambos os possíveis vencedores e realizam sucessivas rodadas de replay sem modificar o estado persistido.
+
+## Persistência após reinicialização
+
+A idempotência não depende exclusivamente da memória da aplicação.
+
+O teste `IdempotencyRestartIntegrationTest` inicializa dois contextos independentes do Spring Boot, utilizando o mesmo banco PostgreSQL.
+
+```mermaid
+flowchart TD
+    A[Spring Boot Context A]
+    B[Create and settle challenge]
+    C[(PostgreSQL)]
+    D[Close Context A]
+    E[Start Context B]
+    F[Replay original commands]
+    G[Compare persisted snapshots]
+
+    A --> B
+    B --> C
+    B --> D
+    D --> E
+    E --> F
+    F --> C
+    F --> G
+    C --> G
+```
+
+O primeiro contexto executa o ciclo completo de um desafio e é encerrado.
+
+O segundo contexto recupera as respostas idempotentes persistidas e executa vinte replays dos comandos originais.
+
+O teste verifica:
+
+- Preservação dos usuários e carteiras.
+- Preservação dos identificadores dos registros.
+- Preservação das respostas históricas.
+- Preservação do header `Location`.
+- Ausência de novas reservas ou liquidações.
+- Ausência de novas concessões iniciais.
+- Integridade dos saldos e lançamentos contábeis.
+- Igualdade dos snapshots antes e depois da reinicialização.
+
+A reinicialização ocorre dentro da mesma JVM, mantendo o PostgreSQL ativo durante todo o cenário.
+
+## Auditoria e integridade financeira
+
+Os testes financeiros realizam verificações independentes diretamente no PostgreSQL.
+
+O objetivo é validar não apenas os códigos HTTP retornados, mas também os efeitos reais das operações sobre o banco de dados.
+
+### Auditoria das invariantes
+
+As consultas SQL verificam:
 
 - Conservação dos 200 créditos dos participantes.
-- Ausência de saldos negativos nas contas dos usuários.
+- Ausência de saldos negativos nas contas sujeitas a essa restrição.
 - Balanceamento de cada transação contábil.
 - Reconciliação entre saldos materializados e lançamentos.
 - Ausência de lançamentos duplicados.
 - Composição correta das concessões iniciais.
 - Preservação do saldo da conta de emissão.
 - Reserva única por desafio aceito.
+- Liquidação única por desafio resolvido.
+- Destinação correta dos créditos ao vencedor.
 - Ausência de efeitos financeiros em comandos rejeitados.
 - Ausência de registros idempotentes incompletos.
 - Equivalência das respostas recuperadas por replay.
 
-Esses testes validam a correção das operações sob contenção
-controlada. Não constituem benchmarks de desempenho nem
-garantem ausência de falhas em todos os cenários possíveis
-de concorrência.
+### Snapshots do estado persistido
 
-### Executar os testes de alta concorrência
+Os testes de recuperação utilizam snapshots determinísticos do conteúdo das seguintes tabelas:
 
-Com o Docker em execução:
+| Tabela                | Informação auditada                     |
+| --------------------- | --------------------------------------- |
+| `users`               | Identidades dos participantes.          |
+| `wallets`             | Carteiras associadas aos usuários.      |
+| `challenges`          | Estado e informações dos desafios.      |
+| `confirmations`       | Confirmações de resultado.              |
+| `ledger_accounts`     | Contas contábeis e saldos.              |
+| `ledger_transactions` | Histórico de transações financeiras.    |
+| `ledger_entries`      | Lançamentos contábeis.                  |
+| `idempotency_records` | Chaves, hashes e respostas persistidas. |
 
-```bash
-cd backend
-./mvnw -Dtest=ConcurrentAcceptanceIntegrationTest test
+Os snapshots são construídos através de consultas SQL utilizando JSONB e ordenação determinística.
+
+Exemplo da estratégia utilizada:
+
+```sql
+SELECT COALESCE(
+    jsonb_agg(
+        to_jsonb(r)
+        ORDER BY to_jsonb(r)
+    ),
+    '[]'::jsonb
+)::text
+FROM ledger_accounts r;
 ```
 
-### Estratégia de bloqueios
+A comparação permite identificar alterações indevidas no conteúdo persistido, incluindo:
 
-As operações seguem uma hierarquia de aquisição de bloqueios:
+- Identificadores.
+- Timestamps.
+- Versões de entidades.
+- Estados de desafios.
+- Saldos contábeis.
+- Lançamentos financeiros.
+- Respostas idempotentes.
 
-1. Registro de idempotência.
-2. Desafio existente.
-3. Contas contábeis em ordem determinística de UUID.
+Os snapshots são utilizados em cenários isolados, sem operações concorrentes externas durante a comparação.
 
-Os bloqueios permanecem ativos até o encerramento da
-transação.
+### Auditoria de múltiplos desafios
 
-```mermaid
-flowchart TD
-    I[Idempotency Record] --> C[Challenge]
-    C --> L[LedgerAccountLocker]
-    L --> A[Ledger Account A]
-    A --> B[Ledger Account B]
-    B --> T[Commit or Rollback]
-```
+A suíte também valida múltiplos desafios compartilhando as mesmas carteiras.
 
-### Bloqueio de desafios
+O cenário contempla:
 
-As operações de aceite, cancelamento e confirmação utilizam
-consultas com PESSIMISTIC_WRITE.
+- Dois desafios aceitos com contribuições diferentes.
+- Liquidações com vencedores diferentes.
+- Preservação da custódia de desafios independentes.
+- Cancelamento de um terceiro desafio.
+- Quarenta e cinco replays de comandos previamente executados.
+- Rejeição de novas operações sobre desafios liquidados.
+- Ausência de movimentações financeiras adicionais.
 
-Isso permite serializar alterações concorrentes sobre um
-mesmo desafio antes de executar as regras de negócio.
+A evolução financeira esperada é:
 
-O versionamento otimista através de @Version é mantido
-como mecanismo complementar de proteção.
+| Operação                  | Bruno | Lucas | Custódia |
+| ------------------------- | ----: | ----: | -------: |
+| Saldo inicial             |   100 |   100 |        0 |
+| Reserva do desafio A      |    80 |    80 |       40 |
+| Reserva do desafio B      |    50 |    50 |      100 |
+| Liquidação do desafio A   |    90 |    50 |       60 |
+| Liquidação do desafio B   |    90 |   110 |        0 |
+| Cancelamento do desafio C |    90 |   110 |        0 |
+| Replays adicionais        |    90 |   110 |        0 |
 
-### Bloqueio de contas contábeis
-
-O LedgerAccountLocker centraliza a aquisição dos bloqueios
-das contas utilizadas nas operações financeiras.
-
-Sua implementação:
-
-- Identifica as contas pelos respectivos UUIDs.
-- Remove identificadores duplicados.
-- Ordena os UUIDs pela ordem natural do Java.
-- Adquire os bloqueios pessimistas sequencialmente.
-- Exige uma transação ativa através de Propagation.MANDATORY.
-- Interrompe a operação caso a aquisição de um bloqueio falhe.
-
-As operações de reserva e liquidação utilizam consultas
-escalares para identificar as contas antes de carregar
-suas entidades com bloqueio pessimista.
-
-As operações de concessão inicial, reserva e liquidação
-utilizam a mesma estratégia centralizada de aquisição
-de bloqueios.
-
-A ordenação determinística reduz o risco de deadlocks
-entre operações que disputam contas compartilhadas,
-mas não garante sua inexistência em todos os cenários.
-
-### Idempotência versus concorrência
-
-A idempotência protege contra a repetição de comandos
-que utilizam a mesma chave.
-
-O controle de concorrência protege recursos compartilhados
-entre comandos independentes, mesmo quando utilizam
-chaves diferentes.
-
-Esses mecanismos são complementares e participam das
-mesmas fronteiras transacionais.
-
-### Validação com PostgreSQL real
-
-Os testes de integração verificam:
-
-- Aquisição efetiva de bloqueios pessimistas.
-- Exigência de uma transação ativa.
-- Liberação de bloqueios após rollback.
-- Leitura de saldos atualizados após espera por bloqueios.
-- Aceite e cancelamento concorrentes.
-- Confirmações simultâneas e liquidação única.
-- Reservas concorrentes disputando contas compartilhadas.
-- Timeout de bloqueios JPA e recuperação através de retry.
-- Conservação dos créditos e integridade do ledger.
-
-Os testes utilizam conexões independentes, TransactionTemplate,
-ExecutorService e mecanismos nativos do PostgreSQL, incluindo
-SELECT FOR UPDATE NOWAIT e pg_blocking_pids().
-
-A sobreposição das transações é verificada diretamente
-no banco de dados, evitando depender exclusivamente de
-esperas temporais para simular concorrência.
-
-Não são utilizados mecanismos de sincronização em memória
-como substitutos dos bloqueios transacionais do PostgreSQL.
+Ao final do cenário, os 200 créditos permanecem conservados.
 
 ## Como executar localmente
 
@@ -413,7 +728,9 @@ Na raiz do projeto, crie o arquivo de configuração local:
 cp .env.example .env.pacto
 ```
 
-Defina uma senha local em `.env.pacto`. Esse arquivo não deve ser versionado.
+Defina uma senha local em `.env.pacto`.
+
+Esse arquivo não deve ser versionado.
 
 Inicie o PostgreSQL:
 
@@ -423,7 +740,7 @@ docker compose --env-file .env.pacto up -d
 
 ### 3. Iniciar o backend
 
-No terminal, a partir da raiz do repositório:
+A partir da raiz do repositório:
 
 ```bash
 set -a
@@ -436,9 +753,11 @@ cd backend
 
 O backend estará disponível em:
 
+```text
 http://localhost:8080
+```
 
-Para verificar sua saúde:
+Para verificar a saúde da aplicação:
 
 ```bash
 curl http://localhost:8080/actuator/health
@@ -454,7 +773,7 @@ Resposta esperada:
 
 ### 4. Iniciar o frontend
 
-Em outro terminal:
+Em outro terminal, a partir da raiz do repositório:
 
 ```bash
 cd frontend
@@ -464,13 +783,15 @@ npm run dev
 
 Abra o endereço informado pelo Vite, normalmente:
 
+```text
 http://localhost:5173
+```
 
 O frontend ainda está em desenvolvimento.
 
 ## Testes e validação
 
-O PACTO utiliza diferentes níveis de testes automatizados para validar regras de negócio, contratos HTTP e garantias transacionais.
+O PACTO utiliza diferentes níveis de testes automatizados para validar regras de negócio, contratos HTTP, persistência e garantias transacionais.
 
 ### Testes unitários
 
@@ -479,7 +800,9 @@ Validam individualmente:
 - Regras de domínio.
 - Transições de estado.
 - Validação de parâmetros.
-- Operações do ledger.
+- Operações contábeis.
+- Reservas e liquidações.
+- Ordenação determinística de bloqueios.
 - Canonicalização e hashing de payloads.
 - Validação de chaves idempotentes.
 - Orquestração de comandos.
@@ -494,6 +817,7 @@ Utilizam MockMvc e Mockito para validar:
 - Serialização JSON.
 - Tratamento de exceções.
 - Recuperação de respostas idempotentes.
+- Preservação do header `Location`.
 
 ### Testes de integração
 
@@ -506,35 +830,95 @@ Utilizam Testcontainers com PostgreSQL 17 real para validar:
 - Compartilhamento transacional entre JPA e JDBC.
 - Replay de respostas persistidas.
 - Conflitos de payload.
-- Requisições concorrentes com a mesma chave.
+- Aquisição efetiva de bloqueios pessimistas.
+- Liberação de bloqueios após rollback.
+- Leitura de saldos atualizados após contenção.
+- Aceites e cancelamentos concorrentes.
+- Confirmações simultâneas e liquidação única.
+- Requisições concorrentes com chaves iguais e distintas.
+- Prevenção de reservas acima do saldo disponível.
 - Timeouts reais de bloqueio.
-- Retries após rollback.
+- Retries após rollback e commit.
+- Persistência após reinicialização da aplicação.
+- Auditoria integral do estado persistido.
 - Integridade do ledger e conservação de créditos.
 
-Os testes financeiros também realizam verificações independentes diretamente no PostgreSQL.
+Os testes de integração utilizam bancos de dados isolados, independentes do banco de desenvolvimento.
+
+### Principais classes de integração
+
+| Classe                                 | Responsabilidade                                       |
+| -------------------------------------- | ------------------------------------------------------ |
+| `ChallengeIntegrationTest`             | Criação, aceite e atomicidade dos desafios.            |
+| `ChallengeResolutionIntegrationTest`   | Confirmações, disputas e liquidações.                  |
+| `LedgerIntegrationTest`                | Persistência e operações contábeis.                    |
+| `IdempotencyRepositoryIntegrationTest` | Persistência e atomicidade dos registros idempotentes. |
+| `ChallengeIdempotencyIntegrationTest`  | Idempotência através da API HTTP.                      |
+| `PessimisticLockingIntegrationTest`    | Aquisição e liberação de bloqueios reais.              |
+| `ChallengeConcurrencyIntegrationTest`  | Concorrência entre operações de negócio.               |
+| `ConcurrentAcceptanceIntegrationTest`  | Alta concorrência, retries e auditoria financeira.     |
+| `IdempotencyRestartIntegrationTest`    | Persistência idempotente após reinicialização.         |
 
 ### Executar todos os testes do backend
 
-Com o Docker em execução:
+Com o Docker em execução, acesse o diretório `backend`:
 
 ```bash
 cd backend
 ./mvnw clean verify
 ```
 
-Os testes de integração que utilizam Testcontainers criam bancos de dados isolados, independentes do banco de desenvolvimento.
-
 ### Executar os testes de idempotência
 
 ```bash
-cd backend
-
 ./mvnw \
 -Dtest=IdempotencyKeyValidatorTest,PayloadHasherTest,IdempotencyServiceTest,IdempotencyRepositoryIntegrationTest,ChallengeIdempotencyControllerTest,ChallengeIdempotencyIntegrationTest \
 test
 ```
 
+### Executar os testes de bloqueios e concorrência
+
+```bash
+./mvnw \
+-Dtest=LedgerAccountLockerTest,PessimisticLockingIntegrationTest,ChallengeConcurrencyIntegrationTest \
+test
+```
+
+### Executar os testes de alta concorrência
+
+```bash
+./mvnw -Dtest=ConcurrentAcceptanceIntegrationTest test
+```
+
+### Executar os testes de persistência após reinicialização
+
+```bash
+./mvnw -Dtest=IdempotencyRestartIntegrationTest test
+```
+
+### Executar os testes de recuperação e integridade financeira
+
+```bash
+./mvnw \
+-Dtest=ConcurrentAcceptanceIntegrationTest,IdempotencyRestartIntegrationTest \
+test
+```
+
+### Executar rodadas independentes de validação
+
+```bash
+for i in 1 2 3; do
+    echo "Validation run: $i"
+
+    ./mvnw \
+    -Dtest=ConcurrentAcceptanceIntegrationTest,IdempotencyRestartIntegrationTest \
+    test || break
+done
+```
+
 ### Validar o build do frontend
+
+A partir da raiz do repositório:
 
 ```bash
 cd frontend
@@ -546,15 +930,29 @@ npm run build
 
 Este é um projeto educacional e de portfólio.
 
+### Limitações de negócio
+
 - Os créditos não possuem valor monetário.
 - Não há depósitos, saques, pagamentos reais ou integração bancária.
 - O MVP utiliza usuários fixos de demonstração, sem autenticação real.
 - Resultados contestados permanecem com créditos em custódia, sem resolução administrativa nesta versão.
+- O frontend ainda está em desenvolvimento.
+
+### Limitações técnicas
+
 - Registros idempotentes ainda não possuem política de expiração.
 - Respostas de erro não são persistidas como resultados idempotentes.
-- O controle de concorrência foi validado em cenários de contenção entre duas transações. Testes de concorrência intensiva e benchmarks de desempenho ainda estão pendentes.
-- A ordenação dos bloqueios reduz o risco de deadlocks, mas não elimina todos os possíveis cenários de contenção.
-- O frontend ainda está em desenvolvimento.
+- A ordenação determinística dos bloqueios reduz o risco de deadlocks, mas não elimina todos os possíveis cenários de contenção.
+- A comparação de snapshots verifica o estado persistido observado nos cenários de teste, não alterações transitórias entre consultas ou efeitos externos.
+
+### Limitações da validação
+
+- O controle de concorrência foi validado em cenários controlados com até vinte requisições simultâneas.
+- Os testes de concorrência verificam correção transacional e integridade financeira, não constituindo benchmarks de desempenho.
+- Testes de carga prolongada, escalabilidade e execução em ambientes distribuídos ainda não foram realizados.
+- A reinicialização da aplicação ocorre através de contextos Spring Boot independentes dentro da mesma JVM.
+- A recuperação após encerramento abrupto do processo Java ainda não foi validada.
+- Falhas físicas do banco de dados e interrupções reais de conexões TCP não são simuladas pelos testes atuais.
 
 O sistema não deve ser utilizado como serviço financeiro de produção.
 
@@ -567,6 +965,6 @@ O sistema não deve ser utilizado como serviço financeiro de produção.
 
 **Bruno Moura**
 
-Projeto pessoal de engenharia de software, desenvolvido com foco em arquitetura de sistemas, consistência de dados, confiabilidade transacional e testes automatizados.
+Projeto pessoal de engenharia de software, desenvolvido com foco em arquitetura de sistemas, consistência de dados, confiabilidade transacional, concorrência e testes automatizados.
 
 [GitHub](https://github.com/ImSena)
