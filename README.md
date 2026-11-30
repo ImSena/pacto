@@ -218,6 +218,83 @@ coordenar operações concorrentes que disputam os mesmos
 recursos, inclusive quando utilizam chaves idempotentes
 diferentes.
 
+### Testes de alta concorrência
+
+O PACTO possui testes de integração que submetem a API
+a múltiplas requisições concorrentes, utilizando PostgreSQL
+real e transações independentes.
+
+Os testes verificam a combinação entre idempotência
+persistente, bloqueios pessimistas e integridade do ledger.
+
+| Cenário                                 | Requisições | HTTP 200 | HTTP 409 | Reservas |
+| --------------------------------------- | ----------: | -------: | -------: | -------: |
+| Mesmo desafio, chaves distintas         |          10 |        1 |        9 |        1 |
+| Mesmo desafio, chaves distintas         |          20 |        1 |       19 |        1 |
+| Mesmo desafio, mesma chave              |          20 |       20 |        0 |        1 |
+| Desafios distintos, saldo compartilhado |          20 |        5 |       15 |        5 |
+
+Cada cenário é executado de maneira independente, com
+o banco de dados reinicializado.
+
+No cenário de saldo compartilhado, cada participante possui
+100 créditos iniciais e cada desafio exige 20 créditos.
+Somente cinco reservas podem ser efetivadas.
+
+### Infraestrutura de testes concorrentes
+
+A classe auxiliar `ConcurrentHttpRace` centraliza a
+coordenação das requisições concorrentes.
+
+A infraestrutura utiliza:
+
+- ExecutorService para gerenciamento dos workers.
+- CountDownLatch para sincronização das requisições.
+- Java HttpClient para chamadas HTTP reais.
+- Conexões JDBC independentes.
+- Bloqueios temporários para sincronizar a contenção.
+- Consultas recursivas utilizando pg_blocking_pids().
+- Timeouts explícitos para execução e coleta dos resultados.
+- PostgreSQL 17 isolado através de Testcontainers.
+
+O pool de conexões é dimensionado exclusivamente no
+ambiente de testes para permitir até 20 transações
+concorrentes sem introduzir contenção artificial no pool.
+
+A contenção é comprovada diretamente no PostgreSQL,
+em vez de depender exclusivamente da execução simultânea
+de threads ou de esperas temporais.
+
+### Auditoria das invariantes financeiras
+
+Após cada cenário, consultas SQL independentes verificam:
+
+- Conservação dos 200 créditos dos participantes.
+- Ausência de saldos negativos nas contas dos usuários.
+- Balanceamento de cada transação contábil.
+- Reconciliação entre saldos materializados e lançamentos.
+- Ausência de lançamentos duplicados.
+- Composição correta das concessões iniciais.
+- Preservação do saldo da conta de emissão.
+- Reserva única por desafio aceito.
+- Ausência de efeitos financeiros em comandos rejeitados.
+- Ausência de registros idempotentes incompletos.
+- Equivalência das respostas recuperadas por replay.
+
+Esses testes validam a correção das operações sob contenção
+controlada. Não constituem benchmarks de desempenho nem
+garantem ausência de falhas em todos os cenários possíveis
+de concorrência.
+
+### Executar os testes de alta concorrência
+
+Com o Docker em execução:
+
+```bash
+cd backend
+./mvnw -Dtest=ConcurrentAcceptanceIntegrationTest test
+```
+
 ### Estratégia de bloqueios
 
 As operações seguem uma hierarquia de aquisição de bloqueios:
@@ -464,45 +541,6 @@ cd frontend
 npm install
 npm run build
 ```
-
-## Roadmap
-
-### Implementado
-
-- [x] Estrutura inicial do projeto.
-- [x] Ambiente PostgreSQL com Docker Compose.
-- [x] Migrations com Flyway.
-- [x] Usuários e créditos de demonstração.
-- [x] Carteiras e contas contábeis.
-- [x] Ledger imutável.
-- [x] Validação de saldo e movimentações.
-- [x] Criação de desafios.
-- [x] Aceite e reserva atômica de créditos.
-- [x] Confirmação de resultados.
-- [x] Liquidação financeira.
-- [x] Tratamento de disputas.
-- [x] Cancelamento de desafios.
-- [x] Idempotência persistente.
-- [x] Canonicalização e hashing de payloads.
-- [x] Replay de respostas HTTP.
-- [x] Tratamento de timeouts de idempotência.
-- [x] Testes de integração de idempotência com PostgreSQL real.
-- [x] Bloqueio pessimista de desafios e contas.
-- [x] Ordenação determinística de bloqueios.
-- [x] Testes unitários de ordenação de bloqueios.
-- [x] Testes de integração de bloqueios pessimistas.
-- [x] Testes de concorrência entre comandos independentes.
-- [x] Validação de timeout JPA e recuperação através de retry.
-
-### Próximas etapas
-
-- [ ] Ampliação dos testes de retry e integridade do ledger.
-- [ ] Dashboard de saldos e extrato.
-- [ ] Interface de criação e gerenciamento de desafios.
-- [ ] Integração completa entre frontend e backend.
-- [ ] Tratamento de falhas e retries no frontend.
-- [ ] Pipeline de integração contínua.
-- [ ] Demonstração reproduzível do sistema completo.
 
 ## Limitações
 
