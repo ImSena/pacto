@@ -1,4 +1,3 @@
-cat > .gitignore <<'EOF'
 # Java / Maven
 target/
 *.class
@@ -7,9 +6,10 @@ target/
 # Node / Vite
 node_modules/
 dist/
+dist-ssr/
 coverage/
 
-# Ambiente
+# Environment
 .env
 .env.*
 !.env.example
@@ -22,7 +22,6 @@ coverage/
 .classpath
 .project
 
-# Sistema operacional
+# Operating system
 .DS_Store
 Thumbs.db
-EOF

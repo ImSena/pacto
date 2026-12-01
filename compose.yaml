@@ -1,15 +1,16 @@
 services:
   postgres:
     image: postgres:17-alpine
+
     restart: unless-stopped
 
     environment:
-      POSTGRES_DB: ${PACTO_DB_NAME}
-      POSTGRES_USER: ${PACTO_DB_USER}
-      POSTGRES_PASSWORD: ${PACTO_DB_PASSWORD}
+      POSTGRES_DB: ${PACTO_DB_NAME:?Database name is required}
+      POSTGRES_USER: ${PACTO_DB_USER:?Database user is required}
+      POSTGRES_PASSWORD: ${PACTO_DB_PASSWORD:?Database password is required}
 
     ports:
-      - "127.0.0.1:${PACTO_DB_PORT}:5432"
+      - "127.0.0.1:${PACTO_DB_PORT:-5433}:5432"
 
     volumes:
       - pacto_postgres_data:/var/lib/postgresql/data
@@ -17,10 +18,75 @@ services:
     healthcheck:
       test:
         - CMD-SHELL
-        - pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+        - pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 15s
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+
+    image: pacto-backend:local
+
+    restart: unless-stopped
+
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${PACTO_DB_NAME}
+      SPRING_DATASOURCE_USERNAME: ${PACTO_DB_USER}
+      SPRING_DATASOURCE_PASSWORD: ${PACTO_DB_PASSWORD}
+
+      MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+      MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE: readinessState,db
+
+    expose:
+      - "8080"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - --fail
+        - --silent
+        - http://127.0.0.1:8080/actuator/health/readiness
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+
+    image: pacto-frontend:local
+
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:${PACTO_FRONTEND_PORT:-8088}:80"
+
+    depends_on:
+      backend:
+        condition: service_healthy
+
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -q
+        - -O
+        - /dev/null
+        - http://127.0.0.1/healthz
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
 volumes:
   pacto_postgres_data:

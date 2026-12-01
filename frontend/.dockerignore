@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist-ssr/
+coverage/
+
+.git/
+.idea/
+.vscode/
+
+*.log
+*.local
+
+.env
+.env.*
