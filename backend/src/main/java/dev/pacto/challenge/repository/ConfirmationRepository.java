@@ -14,4 +14,7 @@ public interface ConfirmationRepository
 
     List<Confirmation> findByChallengeId(
             UUID challengeId);
+
+    List<Confirmation> findByChallengeIdInOrderByCreatedAtAscIdAsc(
+            List<UUID> challengeIds);
 }
