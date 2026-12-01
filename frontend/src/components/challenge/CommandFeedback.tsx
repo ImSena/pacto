@@ -1,9 +1,14 @@
 import type { ChallengeCommand } from "../../hooks/useChallengeCommand";
 
-export function CommandFeedback({ command }: { command: ChallengeCommand }) {
+interface CommandFeedbackProps {
+  command: ChallengeCommand;
+  showSuccess?: boolean;
+}
+
+export function CommandFeedback({ command, showSuccess = false }: CommandFeedbackProps) {
   return (
     <>
-      {command.success && (
+      {showSuccess && command.success && (
         <div className="challenge-form-feedback challenge-form-feedback--success" role="status">
           {command.success}
         </div>

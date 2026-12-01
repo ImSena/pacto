@@ -15,7 +15,6 @@ export type ChallengesState =
     }
   | {
       status: "ready";
-      challenges: ChallengeViewResponse[];
     };
 
 interface ChallengesResult {
@@ -23,6 +22,7 @@ interface ChallengesResult {
   attempt: number;
   refresh: number;
   state: ChallengesState;
+  challenges: ChallengeViewResponse[] | null;
 }
 
 export function useChallenges(actorId: UUID, refresh: number) {
@@ -45,25 +45,21 @@ export function useChallenges(actorId: UUID, refresh: number) {
           actorId,
           attempt,
           refresh,
-          state: {
-            status: "ready",
-            challenges: data,
-          },
+          state: { status: "ready" },
+          challenges: data,
         });
       } catch (error) {
         if (controller.signal.aborted) {
           return;
         }
 
-        setResult({
+        setResult((previous) => ({
           actorId,
           attempt,
           refresh,
-          state: {
-            status: "error",
-            message: apiErrorMessage(error),
-          },
-        });
+          state: { status: "error", message: apiErrorMessage(error) },
+          challenges: previous?.actorId === actorId ? previous.challenges : null,
+        }));
       }
     }
 
@@ -83,6 +79,7 @@ export function useChallenges(actorId: UUID, refresh: number) {
 
   return {
     state,
+    challenges: result?.actorId === actorId ? result.challenges : null,
     reload,
   };
 }

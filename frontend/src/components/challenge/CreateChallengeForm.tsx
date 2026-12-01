@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 
 import type { UserResponse } from "../../api/types";
 import type { ChallengeCommand } from "../../hooks/useChallengeCommand";
+import { ChallengeDialog } from "./ChallengeDialog";
 import { CommandFeedback } from "./CommandFeedback";
 
 import { formatCredits } from "../../utils/formatters";
@@ -22,7 +23,7 @@ export function CreateChallengeForm({
 
   const { submitting, success, storageError, coolingDown } = command;
   const pending = command.pending?.action === "create" ? command.pending : null;
-  const [isOpen, setIsOpen] = useState(pending !== null);
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const [draftInvitee, setInviteeId] = useState(invitees[0]?.id ?? "");
   const [draftTitle, setTitle] = useState("");
   const [draftDescription, setDescription] = useState("");
@@ -33,7 +34,7 @@ export function CreateChallengeForm({
   const title = pending?.request.title ?? draftTitle;
   const description = pending ? pending.request.description ?? "" : draftDescription;
   const stake = pending ? String(pending.request.stakePerParticipant) : draftStake;
-  const showForm = pending !== null || (isOpen && success === null);
+  const showForm = success === null || pending !== null;
 
   const stakeValue = Number(stake);
 
@@ -97,47 +98,36 @@ export function CreateChallengeForm({
   }
 
   function closeForm() {
-    if (pending !== null || submitting) {
-      return;
-    }
-
-    command.clearFeedback();
+    setTrigger(null);
     setError(null);
-    setIsOpen(false);
-    resetForm();
+    if (pending === null) resetForm();
   }
 
   return (
     <div className="challenge-create-container">
-      <CommandFeedback command={command} />
+      {trigger === null && <CommandFeedback command={command} />}
 
-      {!showForm && (
-        <button
-          className="primary-button"
-          type="button"
-          disabled={storageError !== null || invitees.length === 0}
-          onClick={() => {
-            if (success !== null) resetForm();
-            setError(null);
-            command.clearFeedback();
-            setIsOpen(true);
-          }}
+      <button
+        className="primary-button"
+        type="button"
+        aria-haspopup="dialog"
+        disabled={pending === null && (storageError !== null || invitees.length === 0)}
+        onClick={(event) => {
+          if (pending === null) command.clearFeedback();
+          setTrigger(event.currentTarget);
+        }}
+      >
+        {pending ? "Retomar criação" : "+ Novo desafio"}
+      </button>
+
+      {trigger !== null && (
+        <ChallengeDialog
+          titleId="create-challenge-title"
+          title="Novo desafio"
+          returnFocus={trigger}
+          onDismiss={closeForm}
         >
-          + Novo desafio
-        </button>
-      )}
-
-      {showForm && (
-        <section
-          className="challenge-create-panel"
-          aria-labelledby="create-challenge-title"
-        >
-          <div className="challenge-form-heading">
-            <h2 id="create-challenge-title">Novo desafio</h2>
-
-            <p>Defina um compromisso com outro participante.</p>
-          </div>
-
+          <CommandFeedback command={command} showSuccess />
           {error !== null && (
             <div
               className="challenge-form-feedback challenge-form-feedback--error"
@@ -147,140 +137,147 @@ export function CreateChallengeForm({
             </div>
           )}
 
-          <form
-            className="challenge-form"
-            onSubmit={handleSubmit}
-            aria-busy={submitting}
-          >
-            <fieldset
-              className="challenge-form-fields"
-              disabled={submitting || pending !== null}
+          {showForm ? (
+            <form
+              className="challenge-form"
+              onSubmit={handleSubmit}
+              aria-busy={submitting}
             >
-              <div className="challenge-form-field">
-                <label htmlFor="challenge-creator">Criador</label>
-
-                <input
-                  id="challenge-creator"
-                  value={activeUser.displayName}
-                  readOnly
-                />
-              </div>
-
-              <div className="challenge-form-field">
-                <label htmlFor="challenge-invitee">Convidado</label>
-
-                <select
-                  id="challenge-invitee"
-                  value={inviteeId}
-                  required
-                  onChange={(event) => setInviteeId(event.target.value)}
-                >
-                  <option value="">Selecione um participante</option>
-
-                  {invitees.map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.displayName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="challenge-form-field">
-                <label htmlFor="challenge-title">Título</label>
-
-                <input
-                  id="challenge-title"
-                  value={title}
-                  maxLength={160}
-                  required
-                  placeholder="Ex.: Desafio de programação"
-                  onChange={(event) => setTitle(event.target.value)}
-                />
-
-                <span className="challenge-form-hint">
-                  {title.length}/160 caracteres
-                </span>
-              </div>
-
-              <div className="challenge-form-field">
-                <label htmlFor="challenge-description">
-                  Descrição (opcional)
-                </label>
-
-                <textarea
-                  id="challenge-description"
-                  value={description}
-                  rows={4}
-                  placeholder="Descreva as condições do desafio."
-                  onChange={(event) => setDescription(event.target.value)}
-                />
-              </div>
-
-              <div className="challenge-form-field">
-                <label htmlFor="challenge-stake">
-                  Créditos por participante
-                </label>
-
-                <input
-                  id="challenge-stake"
-                  type="number"
-                  min={1}
-                  max={Math.floor(Number.MAX_SAFE_INTEGER / 2)}
-                  step={1}
-                  required
-                  value={stake}
-                  placeholder="20"
-                  onChange={(event) => setStake(event.target.value)}
-                />
-              </div>
-            </fieldset>
-
-            <div className="challenge-form-summary">
-              <div className="challenge-form-summary-row">
-                <span>Contribuição individual</span>
-
-                <strong>
-                  {validStake ? formatCredits(stakeValue) : "—"} créditos
-                </strong>
-              </div>
-
-              <div className="challenge-form-summary-total">
-                <span>Valor total do desafio</span>
-
-                <strong>
-                  {validStake ? formatCredits(stakeValue * 2) : "—"} créditos
-                </strong>
-              </div>
-
-              <p>
-                Os créditos somente serão reservados após o aceite do convidado.
-              </p>
-            </div>
-
-            <div className="challenge-form-actions">
-              <button
-                className="challenge-secondary-button"
-                type="button"
-                onClick={closeForm}
+              <fieldset
+                className="challenge-form-fields"
                 disabled={submitting || pending !== null}
               >
+                <div className="challenge-form-field">
+                  <label htmlFor="challenge-creator">Criador</label>
+
+                  <input
+                    id="challenge-creator"
+                    value={activeUser.displayName}
+                    readOnly
+                  />
+                </div>
+
+                <div className="challenge-form-field">
+                  <label htmlFor="challenge-invitee">Convidado</label>
+
+                  <select
+                    id="challenge-invitee"
+                    value={inviteeId}
+                    required
+                    onChange={(event) => setInviteeId(event.target.value)}
+                  >
+                    <option value="">Selecione um participante</option>
+
+                    {invitees.map((user) => (
+                      <option key={user.id} value={user.id}>
+                        {user.displayName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="challenge-form-field">
+                  <label htmlFor="challenge-title">Título</label>
+
+                  <input
+                    id="challenge-title"
+                    value={title}
+                    maxLength={160}
+                    required
+                    placeholder="Ex.: Desafio de programação"
+                    onChange={(event) => setTitle(event.target.value)}
+                  />
+
+                  <span className="challenge-form-hint">
+                    {title.length}/160 caracteres
+                  </span>
+                </div>
+
+                <div className="challenge-form-field">
+                  <label htmlFor="challenge-description">
+                    Descrição (opcional)
+                  </label>
+
+                  <textarea
+                    id="challenge-description"
+                    value={description}
+                    rows={4}
+                    placeholder="Descreva as condições do desafio."
+                    onChange={(event) => setDescription(event.target.value)}
+                  />
+                </div>
+
+                <div className="challenge-form-field">
+                  <label htmlFor="challenge-stake">
+                    Créditos por participante
+                  </label>
+
+                  <input
+                    id="challenge-stake"
+                    type="number"
+                    min={1}
+                    max={Math.floor(Number.MAX_SAFE_INTEGER / 2)}
+                    step={1}
+                    required
+                    value={stake}
+                    placeholder="20"
+                    onChange={(event) => setStake(event.target.value)}
+                  />
+                </div>
+              </fieldset>
+
+              <div className="challenge-form-summary">
+                <div className="challenge-form-summary-row">
+                  <span>Contribuição individual</span>
+
+                  <strong>
+                    {validStake ? formatCredits(stakeValue) : "—"} créditos
+                  </strong>
+                </div>
+
+                <div className="challenge-form-summary-total">
+                  <span>Valor total do desafio</span>
+
+                  <strong>
+                    {validStake ? formatCredits(stakeValue * 2) : "—"} créditos
+                  </strong>
+                </div>
+
+                <p>
+                  Os créditos somente serão reservados após o aceite do convidado.
+                </p>
+              </div>
+
+              <div className="challenge-form-actions">
+                <button
+                  className="challenge-secondary-button"
+                  type="button"
+                  onClick={closeForm}
+                >
+                  Fechar
+                </button>
+
+                <button
+                  className="primary-button"
+                  type="submit"
+                  disabled={submitting || coolingDown || (pending === null && storageError !== null)}
+                >
+                  {submitting
+                    ? "Enviando..."
+                    : pending !== null
+                      ? "Tentar novamente"
+                      : "Criar desafio"}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="challenge-form-actions">
+              <button className="primary-button" type="button" onClick={closeForm}>
                 Fechar
               </button>
-
-              <button
-                className="primary-button"
-                type="submit"
-                disabled={submitting || coolingDown || (pending === null && storageError !== null)}
-              >
-                {submitting
-                  ? "Enviando..."
-                  : pending !== null
-                    ? "Tentar novamente"
-                    : "Criar desafio"}
-              </button>
             </div>
-          </form>
-        </section>
+          )}
+        </ChallengeDialog>
       )}
     </div>
   );

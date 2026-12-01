@@ -25,7 +25,8 @@ interface ChallengesContentProps {
 function ChallengesContent({ activeUser, users }: ChallengesContentProps) {
   const createCommand = useChallengeCommand(activeUser.id, "create");
   const actionCommand = useChallengeCommand(activeUser.id, "action");
-  const { state, reload } = useChallenges(activeUser.id, createCommand.refresh + actionCommand.refresh);
+  const actions = useChallengeActions(activeUser.id, actionCommand);
+  const { state, reload, challenges } = useChallenges(activeUser.id, createCommand.refresh + actionCommand.refresh);
 
   const [selection, setSelection] = useState<{ filter: ChallengeFilter; creation: number }>({ filter: "all", creation: 0 });
   const creation = createCommand.confirmations;
@@ -35,11 +36,7 @@ function ChallengesContent({ activeUser, users }: ChallengesContentProps) {
     setSelection({ filter, creation });
   }
 
-  const actions = useChallengeActions(activeUser.id, actionCommand);
-
-  const challenges = state.status === "ready" ? state.challenges : [];
-
-  const visibleChallenges = challenges.filter((view) =>
+  const visibleChallenges = (challenges ?? []).filter((view) =>
     matchesChallengeFilter(view.challenge.status, filter),
   );
 
@@ -62,7 +59,7 @@ function ChallengesContent({ activeUser, users }: ChallengesContentProps) {
           onClick={reload}
           disabled={state.status === "loading"}
         >
-          Atualizar desafios
+          {state.status === "loading" && challenges !== null ? "Atualizando…" : "Atualizar desafios"}
         </button>
       </div>
 
@@ -74,7 +71,7 @@ function ChallengesContent({ activeUser, users }: ChallengesContentProps) {
 
       <ChallengeActionPanel actions={actions} users={users} />
 
-      {state.status === "loading" && (
+      {state.status === "loading" && challenges === null && (
         <section className="challenge-empty-state" role="status">
           <h2>Carregando desafios</h2>
 
@@ -94,7 +91,7 @@ function ChallengesContent({ activeUser, users }: ChallengesContentProps) {
         </section>
       )}
 
-      {state.status === "ready" && (
+      {challenges !== null && (
         <>
           <ChallengeFilters
             challenges={challenges}
@@ -138,7 +135,10 @@ function ChallengesContent({ activeUser, users }: ChallengesContentProps) {
                   view={view}
                   actorId={activeUser.id}
                   users={users}
-                  actionsDisabled={actions.actionsDisabled}
+                  actionsDisabled={actions.actionsDisabled || state.status !== "ready"}
+                  pendingAction={actions.pending?.challengeId === view.challenge.id
+                    ? actions.pending.action
+                    : undefined}
                   onAction={actions.selectAction}
                 />
               ))}

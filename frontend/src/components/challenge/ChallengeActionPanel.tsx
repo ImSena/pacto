@@ -1,3 +1,4 @@
+import { ChallengeDialog } from "./ChallengeDialog";
 import { CommandFeedback } from "./CommandFeedback";
 import type { UserResponse } from "../../api/types";
 
@@ -42,6 +43,8 @@ export function ChallengeActionPanel({
   const {
     currentAction,
     hasPending,
+    actionTrigger,
+    resumeAction,
     command,
     selectWinner,
     dismissSelection,
@@ -50,100 +53,90 @@ export function ChallengeActionPanel({
 
   const { submitting, error, success, storageError, coolingDown } = command;
 
-  if (
-    currentAction === null &&
-    error === null &&
-    success === null &&
-    storageError === null
-  ) {
-    return null;
-  }
+  if (currentAction === null && error === null && storageError === null) return null;
 
-  const missingWinner =
-    currentAction?.action === "confirm" && currentAction.winnerId === null;
-
-  return (
-    <div className="challenge-action-container">
-      <CommandFeedback command={command} />
-
-      {currentAction !== null && (
-        <section
-          className="challenge-action-panel"
-          aria-labelledby="challenge-action-title"
-          aria-busy={submitting}
-        >
-          <h2 id="challenge-action-title">
-            {actionTitles[currentAction.action]}
-          </h2>
-
-          <strong className="challenge-action-name">
-            {currentAction.title}
-          </strong>
-
-          <p>{actionDescriptions[currentAction.action]}</p>
-
-          {currentAction.action === "confirm" && (
-            <>
-              <div className="challenge-form-field">
-                <label htmlFor="challenge-winner">Vencedor do desafio</label>
-
-                <select
-                  id="challenge-winner"
-                  value={currentAction.winnerId ?? ""}
-                  disabled={submitting || hasPending}
-                  onChange={(event) => selectWinner(event.target.value)}
-                >
-                  <option value="" disabled>
-                    Selecione o vencedor
-                  </option>
-
-                  <option value={currentAction.creatorId}>
-                    {getUserName(currentAction.creatorId, users)}
-                  </option>
-
-                  <option value={currentAction.inviteeId}>
-                    {getUserName(currentAction.inviteeId, users)}
-                  </option>
-                </select>
-              </div>
-
-              <div className="challenge-form-feedback challenge-form-feedback--warning">
-                Se os dois participantes indicarem o mesmo vencedor, os créditos
-                serão liquidados. Caso contrário, o desafio entrará em disputa e
-                os créditos permanecerão em custódia.
-              </div>
-            </>
-          )}
-
-          <div className="challenge-form-actions">
+  if (currentAction === null || actionTrigger === null) {
+    return (
+      <div className="challenge-action-container">
+        <CommandFeedback command={command} />
+        {hasPending && currentAction !== null && (
+          <div>
             <button
               className="challenge-secondary-button"
               type="button"
-              disabled={submitting || hasPending}
-              onClick={dismissSelection}
+              aria-haspopup="dialog"
+              onClick={(event) => resumeAction(event.currentTarget)}
             >
-              Voltar
-            </button>
-
-            <button
-              className={
-                currentAction.action === "cancel"
-                  ? "challenge-danger-button"
-                  : "primary-button"
-              }
-              type="button"
-              disabled={submitting || coolingDown || (!hasPending && storageError !== null) || missingWinner}
-              onClick={() => void execute()}
-            >
-              {submitting
-                ? "Processando..."
-                : hasPending
-                  ? "Tentar novamente"
-                  : submitLabels[currentAction.action]}
+              {actionTitles[currentAction.action]} — retomar em {currentAction.title}
             </button>
           </div>
-        </section>
-      )}
-    </div>
+        )}
+      </div>
+    );
+  }
+
+  const { action } = currentAction;
+  const canSubmit = success === null || hasPending;
+  const missingWinner = action === "confirm" && currentAction.winnerId === null;
+
+  return (
+    <ChallengeDialog
+      titleId="challenge-action-title"
+      title={actionTitles[action]}
+      returnFocus={actionTrigger}
+      onDismiss={dismissSelection}
+    >
+      <div className="challenge-action-form" aria-busy={submitting}>
+        <strong className="challenge-action-name">{currentAction.title}</strong>
+        <CommandFeedback command={command} showSuccess />
+        {canSubmit && <p>{actionDescriptions[action]}</p>}
+        {canSubmit && action === "confirm" && (
+          <>
+            <div className="challenge-form-field">
+              <label htmlFor="challenge-winner">Vencedor do desafio</label>
+              <select
+                id="challenge-winner"
+                value={currentAction.winnerId ?? ""}
+                disabled={submitting || hasPending}
+                onChange={(event) => selectWinner(event.target.value)}
+              >
+                <option value="" disabled>Selecione o vencedor</option>
+                <option value={currentAction.creatorId}>
+                  {getUserName(currentAction.creatorId, users)}
+                </option>
+                <option value={currentAction.inviteeId}>
+                  {getUserName(currentAction.inviteeId, users)}
+                </option>
+              </select>
+            </div>
+            <p className="challenge-form-feedback challenge-form-feedback--warning">
+              Se os participantes concordarem, os créditos serão liquidados.
+              Se indicarem vencedores diferentes, o desafio entrará em disputa
+              e os créditos permanecerão em custódia.
+            </p>
+          </>
+        )}
+        <div className="challenge-form-actions">
+          <button
+            className="challenge-secondary-button"
+            type="button"
+            onClick={dismissSelection}
+          >
+            Fechar
+          </button>
+          {canSubmit && (
+            <button
+              className={action === "cancel" ? "challenge-danger-button" : "primary-button"}
+              type="button"
+              disabled={submitting || coolingDown || missingWinner ||
+                (!hasPending && storageError !== null)}
+              onClick={() => void execute()}
+            >
+              {submitting ? "Processando..." : hasPending ? "Tentar novamente" : submitLabels[action]}
+            </button>
+          )}
+        </div>
+      </div>
+    </ChallengeDialog>
   );
 }

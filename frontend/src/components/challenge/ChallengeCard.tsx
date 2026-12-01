@@ -21,8 +21,9 @@ interface ChallengeCardProps {
   actorId: UUID;
   users: UserResponse[];
   actionsDisabled: boolean;
+  pendingAction?: ChallengeWriteAction;
 
-  onAction: (view: ChallengeViewResponse, action: ChallengeWriteAction) => void;
+  onAction: (view: ChallengeViewResponse, action: ChallengeWriteAction, trigger: HTMLElement) => void;
 }
 
 const actionLabels: Record<ChallengeWriteAction, string> = {
@@ -31,18 +32,25 @@ const actionLabels: Record<ChallengeWriteAction, string> = {
   confirm: "Confirmar resultado",
 };
 
+const pendingActionLabels: Record<ChallengeWriteAction, string> = {
+  accept: "Retomar aceite",
+  cancel: "Retomar cancelamento",
+  confirm: "Retomar confirmação",
+};
+
 export function ChallengeCard({
   view,
   actorId,
   users,
   actionsDisabled,
+  pendingAction,
   onAction,
 }: ChallengeCardProps) {
   const { challenge, confirmations, winnerId } = view;
 
   const isCreator = challenge.creatorId === actorId;
 
-  const action = getChallengeAction(view, actorId);
+  const action = pendingAction ?? getChallengeAction(view, actorId);
 
   const alreadyConfirmed = hasConfirmed(view, actorId);
 
@@ -54,7 +62,7 @@ export function ChallengeCard({
     challenge.status === "SETTLED" || challenge.status === "DISPUTED";
 
   return (
-    <article className="challenge-card">
+    <article className="challenge-card" tabIndex={-1}>
       <div className="challenge-card-header">
         <ChallengeStatusBadge status={challenge.status} />
 
@@ -208,10 +216,11 @@ export function ChallengeCard({
               action === "cancel" ? "challenge-danger-button" : "primary-button"
             }
             type="button"
-            disabled={actionsDisabled}
-            onClick={() => onAction(view, action)}
+            disabled={actionsDisabled && pendingAction === undefined}
+            aria-haspopup="dialog"
+            onClick={(event) => onAction(view, action, event.currentTarget)}
           >
-            {actionLabels[action]}
+            {pendingAction ? pendingActionLabels[pendingAction] : actionLabels[action]}
           </button>
         )}
       </div>
