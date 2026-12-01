@@ -4,7 +4,7 @@ import type {
   UUID,
 } from "../../api/types";
 
-import type { ChallengeWriteAction } from "../../utils/pendingChallengeAction";
+import type { ChallengeWriteAction } from "../../utils/pendingCommand";
 
 import {
   getChallengeAction,

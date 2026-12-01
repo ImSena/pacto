@@ -5,7 +5,7 @@ import type {
   UserResponse,
 } from "../api/types";
 
-export type ChallengeAction = "accept" | "cancel" | "confirm";
+import type { ChallengeWriteAction } from "./pendingCommand";
 
 export type ChallengeFilter =
   | "all"
@@ -42,7 +42,7 @@ export function hasConfirmed(
 export function getChallengeAction(
   view: ChallengeViewResponse,
   actorId: UUID,
-): ChallengeAction | null {
+): ChallengeWriteAction | null {
   const { challenge } = view;
 
   const isCreator = challenge.creatorId === actorId;

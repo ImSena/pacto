@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { apiErrorMessage } from "../api/errors";
 
 import { getWalletBalance } from "../api/wallet";
 
@@ -57,10 +58,7 @@ export function useWalletBalance(userId: UUID) {
           attempt,
           state: {
             status: "error",
-            message:
-              error instanceof Error
-                ? error.message
-                : "Unable to load wallet balance",
+            message: apiErrorMessage(error),
           },
         });
       }

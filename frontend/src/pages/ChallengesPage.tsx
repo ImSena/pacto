@@ -5,6 +5,7 @@ import type { ChallengeFilter } from "../utils/challenge";
 
 import { useUser } from "../hooks/useUser";
 import { useChallenges } from "../hooks/useChallenges";
+import { useChallengeCommand } from "../hooks/useChallengeCommand";
 import { useChallengeActions } from "../hooks/useChallengeActions";
 
 import { matchesChallengeFilter } from "../utils/challenge";
@@ -22,22 +23,25 @@ interface ChallengesContentProps {
 }
 
 function ChallengesContent({ activeUser, users }: ChallengesContentProps) {
-  const { state, reload } = useChallenges(activeUser.id);
+  const createCommand = useChallengeCommand(activeUser.id, "create");
+  const actionCommand = useChallengeCommand(activeUser.id, "action");
+  const { state, reload } = useChallenges(activeUser.id, createCommand.refresh + actionCommand.refresh);
 
-  const [filter, setFilter] = useState<ChallengeFilter>("all");
+  const [selection, setSelection] = useState<{ filter: ChallengeFilter; creation: number }>({ filter: "all", creation: 0 });
+  const creation = createCommand.confirmations;
+  const filter = selection.creation === creation ? selection.filter : "all";
 
-  const actions = useChallengeActions(activeUser.id, reload);
+  function setFilter(filter: ChallengeFilter) {
+    setSelection({ filter, creation });
+  }
+
+  const actions = useChallengeActions(activeUser.id, actionCommand);
 
   const challenges = state.status === "ready" ? state.challenges : [];
 
   const visibleChallenges = challenges.filter((view) =>
     matchesChallengeFilter(view.challenge.status, filter),
   );
-
-  function handleChallengeCreated() {
-    setFilter("all");
-    reload();
-  }
 
   return (
     <>
@@ -65,7 +69,7 @@ function ChallengesContent({ activeUser, users }: ChallengesContentProps) {
       <CreateChallengeForm
         activeUser={activeUser}
         users={users}
-        onCreated={handleChallengeCreated}
+        command={createCommand}
       />
 
       <ChallengeActionPanel actions={actions} users={users} />

@@ -1,7 +1,6 @@
 import { get } from "./client";
-
-import type { UserResponse } from "./types";
+import { isUserList } from "./responseValidation";
 
 export function getUsers(signal?: AbortSignal) {
-  return get<UserResponse[]>("/api/users", signal);
+  return get("/api/users", isUserList, signal);
 }

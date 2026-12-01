@@ -1,14 +1,12 @@
 import { get } from "./client";
+import { isWalletBalance, isWalletStatement } from "./responseValidation";
 
-import type {
-  UUID,
-  WalletBalanceResponse,
-  WalletStatementResponse,
-} from "./types";
+import type { UUID } from "./types";
 
 export function getWalletBalance(userId: UUID, signal?: AbortSignal) {
-  return get<WalletBalanceResponse>(
+  return get(
     `/api/users/${userId}/wallet/balance`,
+    isWalletBalance,
     signal,
   );
 }
@@ -24,8 +22,9 @@ export function getWalletStatement(
     size: String(size),
   });
 
-  return get<WalletStatementResponse>(
+  return get(
     `/api/users/${userId}/wallet/statement?${params}`,
+    isWalletStatement,
     signal,
   );
 }

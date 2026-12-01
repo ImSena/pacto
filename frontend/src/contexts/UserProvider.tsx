@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { UUID } from "../api/types";
 import type { UserState } from "./UserContext";
 
+import { apiErrorMessage } from "../api/errors";
 import { getUsers } from "../api/user";
 import { UserContext } from "./UserContext";
 
@@ -32,7 +33,7 @@ export function UserProvider({ children }: UserProviderProps) {
         if (users.length === 0) {
           setState({
             status: "error",
-            message: "No demo users found",
+            message: "Nenhum participante de demonstração encontrado.",
           });
 
           return;
@@ -50,8 +51,7 @@ export function UserProvider({ children }: UserProviderProps) {
 
         setState({
           status: "error",
-          message:
-            error instanceof Error ? error.message : "Unable to load users",
+          message: apiErrorMessage(error),
         });
       }
     }

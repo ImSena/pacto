@@ -25,6 +25,10 @@ export class ApiError extends Error {
   }
 }
 
+export class NetworkError extends Error {}
+
+export class InvalidResponseError extends Error {}
+
 async function readProblemDetail(
   response: Response,
 ): Promise<ProblemDetail | undefined> {
@@ -67,15 +71,19 @@ async function readProblemDetail(
 async function request<T>(
   path: string,
   options: RequestInit,
+  validate: (data: unknown) => data is T,
 ): Promise<ApiResponse<T>> {
   const headers = new Headers(options.headers);
 
   headers.set("Accept", "application/json, application/problem+json");
 
-  const response = await fetch(path, {
-    ...options,
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(path, { ...options, headers });
+  } catch (cause) {
+    if (options.signal?.aborted) throw cause;
+    throw new NetworkError(undefined, { cause });
+  }
 
   if (!response.ok) {
     const problem = await readProblemDetail(response);
@@ -87,7 +95,14 @@ async function request<T>(
     );
   }
 
-  const data = (await response.json()) as T;
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch (cause) {
+    if (options.signal?.aborted) throw cause;
+    throw new InvalidResponseError(undefined, { cause });
+  }
+  if (!validate(data)) throw new InvalidResponseError();
 
   return {
     data,
@@ -98,18 +113,21 @@ async function request<T>(
 
 export function get<T>(
   path: string,
+  validate: (data: unknown) => data is T,
   signal?: AbortSignal,
   headers?: HeadersInit,
 ): Promise<ApiResponse<T>> {
   return request<T>(path, {
     method: "GET",
+    cache: "no-store",
     headers: headers ?? {},
     signal: signal ?? null,
-  });
+  }, validate);
 }
 
 export function post<T>(
   path: string,
+  validate: (data: unknown) => data is T,
   context: CommandContext,
   body?: unknown,
   signal?: AbortSignal,
@@ -128,5 +146,5 @@ export function post<T>(
     headers,
     body: body === undefined ? null : JSON.stringify(body),
     signal: signal ?? null,
-  });
+  }, validate);
 }

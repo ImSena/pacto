@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { apiErrorMessage } from "../api/errors";
 
 import { getChallenges } from "../api/challenge";
 
@@ -20,10 +21,11 @@ export type ChallengesState =
 interface ChallengesResult {
   actorId: UUID;
   attempt: number;
+  refresh: number;
   state: ChallengesState;
 }
 
-export function useChallenges(actorId: UUID) {
+export function useChallenges(actorId: UUID, refresh: number) {
   const [result, setResult] = useState<ChallengesResult | null>(null);
 
   const [attempt, setAttempt] = useState(0);
@@ -42,6 +44,7 @@ export function useChallenges(actorId: UUID) {
         setResult({
           actorId,
           attempt,
+          refresh,
           state: {
             status: "ready",
             challenges: data,
@@ -55,12 +58,10 @@ export function useChallenges(actorId: UUID) {
         setResult({
           actorId,
           attempt,
+          refresh,
           state: {
             status: "error",
-            message:
-              error instanceof Error
-                ? error.message
-                : "Unable to load challenges",
+            message: apiErrorMessage(error),
           },
         });
       }
@@ -69,10 +70,10 @@ export function useChallenges(actorId: UUID) {
     void loadChallenges();
 
     return () => controller.abort();
-  }, [actorId, attempt]);
+  }, [actorId, attempt, refresh]);
 
   const state: ChallengesState =
-    result !== null && result.actorId === actorId && result.attempt === attempt
+    result !== null && result.actorId === actorId && result.attempt === attempt && result.refresh === refresh
       ? result.state
       : { status: "loading" };
 

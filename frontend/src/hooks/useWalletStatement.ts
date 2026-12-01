@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { apiErrorMessage } from "../api/errors";
 
 import { getWalletStatement } from "../api/wallet";
 
@@ -72,10 +73,7 @@ export function useWalletStatement(userId: UUID) {
           query,
           state: {
             status: "error",
-            message:
-              error instanceof Error
-                ? error.message
-                : "Unable to load wallet statement",
+            message: apiErrorMessage(error),
           },
         });
       }

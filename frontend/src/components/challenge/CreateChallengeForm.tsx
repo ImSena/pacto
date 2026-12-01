@@ -1,78 +1,39 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { FormEvent } from "react";
 
-import { ApiError } from "../../api/client";
-import { createChallenge } from "../../api/challenge";
-
-import type { UserResponse, CreateChallengeRequest } from "../../api/types";
-
-import {
-  readPendingCreate,
-  savePendingCreate,
-  clearPendingCreate,
-} from "../../utils/pendingCreate";
-
-import type { PendingCreateCommand } from "../../utils/pendingCreate";
+import type { UserResponse } from "../../api/types";
+import type { ChallengeCommand } from "../../hooks/useChallengeCommand";
+import { CommandFeedback } from "./CommandFeedback";
 
 import { formatCredits } from "../../utils/formatters";
 
 interface CreateChallengeFormProps {
   activeUser: UserResponse;
   users: UserResponse[];
-  onCreated: () => void;
-}
-
-function restorePendingCommand(actorId: string) {
-  try {
-    return {
-      pending: readPendingCreate(actorId),
-      error: null,
-    };
-  } catch {
-    return {
-      pending: null,
-      error:
-        "Não foi possível recuperar o armazenamento de operações pendentes.",
-    };
-  }
+  command: ChallengeCommand;
 }
 
 export function CreateChallengeForm({
   activeUser,
   users,
-  onCreated,
+  command,
 }: CreateChallengeFormProps) {
   const invitees = users.filter((user) => user.id !== activeUser.id);
 
-  const [initial] = useState(() => restorePendingCommand(activeUser.id));
-
-  const [pending, setPending] = useState<PendingCreateCommand | null>(
-    initial.pending,
-  );
-
-  const [isOpen, setIsOpen] = useState(initial.pending !== null);
-
-  const [inviteeId, setInviteeId] = useState(
-    initial.pending?.request.inviteeId ?? invitees[0]?.id ?? "",
-  );
-
-  const [title, setTitle] = useState(initial.pending?.request.title ?? "");
-
-  const [description, setDescription] = useState(
-    initial.pending?.request.description ?? "",
-  );
-
-  const [stake, setStake] = useState(
-    initial.pending ? String(initial.pending.request.stakePerParticipant) : "",
-  );
-
-  const [submitting, setSubmitting] = useState(false);
-
+  const { submitting, success, storageError, coolingDown } = command;
+  const pending = command.pending?.action === "create" ? command.pending : null;
+  const [isOpen, setIsOpen] = useState(pending !== null);
+  const [draftInvitee, setInviteeId] = useState(invitees[0]?.id ?? "");
+  const [draftTitle, setTitle] = useState("");
+  const [draftDescription, setDescription] = useState("");
+  const [draftStake, setStake] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const [success, setSuccess] = useState<string | null>(null);
-
-  const inFlight = useRef(false);
+  const inviteeId = pending?.request.inviteeId ?? draftInvitee;
+  const title = pending?.request.title ?? draftTitle;
+  const description = pending ? pending.request.description ?? "" : draftDescription;
+  const stake = pending ? String(pending.request.stakePerParticipant) : draftStake;
+  const showForm = pending !== null || (isOpen && success === null);
 
   const stakeValue = Number(stake);
 
@@ -88,82 +49,17 @@ export function CreateChallengeForm({
     setStake("");
   }
 
-  async function executeCommand(
-    command: PendingCreateCommand,
-    firstAttempt: boolean,
-  ) {
-    if (inFlight.current) {
-      return;
-    }
-
-    inFlight.current = true;
-
-    setSubmitting(true);
-    setError(null);
-    setSuccess(null);
-
-    try {
-      await createChallenge(command.request, command.context);
-    } catch (cause) {
-      const message =
-        cause instanceof Error
-          ? cause.message
-          : "Não foi possível criar o desafio.";
-
-      const definitiveRejection =
-        firstAttempt &&
-        cause instanceof ApiError &&
-        (cause.status === 400 || cause.status === 403);
-
-      if (definitiveRejection) {
-        try {
-          clearPendingCreate(command.context);
-          setPending(null);
-          setError(message);
-        } catch {
-          setError(`${message}. Não foi possível limpar a operação pendente.`);
-        }
-      } else {
-        setError(message);
-      }
-
-      inFlight.current = false;
-      setSubmitting(false);
-
-      return;
-    }
-
-    try {
-      clearPendingCreate(command.context);
-
-      setPending(null);
-      resetForm();
-      setIsOpen(false);
-
-      setSuccess("Desafio criado com sucesso.");
-    } catch {
-      setError(
-        "O servidor confirmou a criação, mas não foi possível limpar a operação pendente. Tente novamente com a mesma chave.",
-      );
-    } finally {
-      inFlight.current = false;
-      setSubmitting(false);
-    }
-
-    onCreated();
-  }
-
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting || coolingDown) return;
 
-    if (inFlight.current || initial.error !== null) {
-      return;
-    }
-
+    setError(null);
     if (pending !== null) {
-      void executeCommand(pending, false);
+      void command.execute();
       return;
     }
+
+    if (storageError !== null) return;
 
     const normalizedTitle = title.trim();
     const normalizedDescription = description.trim();
@@ -189,43 +85,23 @@ export function CreateChallengeForm({
       return;
     }
 
-    const request: CreateChallengeRequest = {
-      inviteeId,
-      title: normalizedTitle,
-      description: normalizedDescription || null,
-      stakePerParticipant: stakeValue,
-    };
-
-    let command: PendingCreateCommand;
-
-    try {
-      command = {
-        context: {
-          actorId: activeUser.id,
-          idempotencyKey: crypto.randomUUID(),
-        },
-        request,
-      };
-
-      savePendingCreate(command);
-    } catch {
-      setError(
-        "Não foi possível preparar a operação com segurança. Nenhuma requisição foi enviada. Recarregue a página e tente novamente.",
-      );
-
-      return;
-    }
-
-    setPending(command);
-
-    void executeCommand(command, true);
+    void command.execute({
+      action: "create",
+      request: {
+        inviteeId,
+        title: normalizedTitle,
+        description: normalizedDescription || null,
+        stakePerParticipant: stakeValue,
+      },
+    });
   }
 
   function closeForm() {
-    if (pending !== null || inFlight.current) {
+    if (pending !== null || submitting) {
       return;
     }
 
+    command.clearFeedback();
     setError(null);
     setIsOpen(false);
     resetForm();
@@ -233,32 +109,17 @@ export function CreateChallengeForm({
 
   return (
     <div className="challenge-create-container">
-      {initial.error !== null && (
-        <div
-          className="challenge-form-feedback challenge-form-feedback--error"
-          role="alert"
-        >
-          {initial.error} Recarregue a página antes de iniciar uma nova
-          operação.
-        </div>
-      )}
+      <CommandFeedback command={command} />
 
-      {success !== null && (
-        <div
-          className="challenge-form-feedback challenge-form-feedback--success"
-          role="status"
-        >
-          {success}
-        </div>
-      )}
-
-      {!isOpen && (
+      {!showForm && (
         <button
           className="primary-button"
           type="button"
-          disabled={initial.error !== null || invitees.length === 0}
+          disabled={storageError !== null || invitees.length === 0}
           onClick={() => {
-            setSuccess(null);
+            if (success !== null) resetForm();
+            setError(null);
+            command.clearFeedback();
             setIsOpen(true);
           }}
         >
@@ -266,7 +127,7 @@ export function CreateChallengeForm({
         </button>
       )}
 
-      {isOpen && (
+      {showForm && (
         <section
           className="challenge-create-panel"
           aria-labelledby="create-challenge-title"
@@ -276,16 +137,6 @@ export function CreateChallengeForm({
 
             <p>Defina um compromisso com outro participante.</p>
           </div>
-
-          {pending !== null && !submitting && (
-            <div
-              className="challenge-form-feedback challenge-form-feedback--warning"
-              role="status"
-            >
-              Existe uma operação pendente. Uma nova tentativa utilizará a mesma
-              chave de idempotência e os mesmos dados.
-            </div>
-          )}
 
           {error !== null && (
             <div
@@ -419,7 +270,7 @@ export function CreateChallengeForm({
               <button
                 className="primary-button"
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || coolingDown || (pending === null && storageError !== null)}
               >
                 {submitting
                   ? "Enviando..."

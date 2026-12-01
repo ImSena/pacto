@@ -1,8 +1,9 @@
+import { CommandFeedback } from "./CommandFeedback";
 import type { UserResponse } from "../../api/types";
 
 import type { ChallengeActionsResult } from "../../hooks/useChallengeActions";
 
-import type { ChallengeWriteAction } from "../../utils/pendingChallengeAction";
+import type { ChallengeWriteAction } from "../../utils/pendingCommand";
 
 import { getUserName } from "../../utils/challenge";
 
@@ -41,14 +42,13 @@ export function ChallengeActionPanel({
   const {
     currentAction,
     hasPending,
-    submitting,
-    error,
-    success,
-    storageError,
+    command,
     selectWinner,
     dismissSelection,
     execute,
   } = actions;
+
+  const { submitting, error, success, storageError, coolingDown } = command;
 
   if (
     currentAction === null &&
@@ -64,32 +64,7 @@ export function ChallengeActionPanel({
 
   return (
     <div className="challenge-action-container">
-      {storageError !== null && (
-        <div
-          className="challenge-form-feedback challenge-form-feedback--error"
-          role="alert"
-        >
-          {storageError} Recarregue a página antes de iniciar outra operação.
-        </div>
-      )}
-
-      {success !== null && (
-        <div
-          className="challenge-form-feedback challenge-form-feedback--success"
-          role="status"
-        >
-          {success}
-        </div>
-      )}
-
-      {error !== null && (
-        <div
-          className="challenge-form-feedback challenge-form-feedback--error"
-          role="alert"
-        >
-          {error}
-        </div>
-      )}
+      <CommandFeedback command={command} />
 
       {currentAction !== null && (
         <section
@@ -140,16 +115,6 @@ export function ChallengeActionPanel({
             </>
           )}
 
-          {hasPending && !submitting && (
-            <div
-              className="challenge-form-feedback challenge-form-feedback--warning"
-              role="status"
-            >
-              Existe uma operação pendente. A próxima tentativa utilizará a
-              mesma chave de idempotência e os mesmos dados.
-            </div>
-          )}
-
           <div className="challenge-form-actions">
             <button
               className="challenge-secondary-button"
@@ -167,7 +132,7 @@ export function ChallengeActionPanel({
                   : "primary-button"
               }
               type="button"
-              disabled={submitting || storageError !== null || missingWinner}
+              disabled={submitting || coolingDown || (!hasPending && storageError !== null) || missingWinner}
               onClick={() => void execute()}
             >
               {submitting
