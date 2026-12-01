@@ -1,0 +1,110 @@
+.home {
+  --home-column-gap: clamp(16px, 2.5vw, 32px);
+}
+
+.home-introduction {
+  display: grid;
+  gap: 14px;
+  margin-block: clamp(8px, 1.5vw, 24px) clamp(28px, 4vw, 56px);
+}
+
+.home-introduction h1 {
+  font-size: clamp(2.375rem, 5.4vw, 4.5rem);
+  font-weight: 750;
+  line-height: 1.06;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+
+.home-introduction p {
+  max-width: 58ch;
+  color: var(--color-text-muted);
+  font-size: clamp(1rem, 1.6vw, 1.1875rem);
+  line-height: 1.6;
+}
+
+.home-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--home-column-gap);
+}
+
+.home-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: clamp(20px, 3vw, 36px);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.home-card:hover,
+.home-card:focus-visible {
+  background: var(--color-surface-hover);
+  border-color: var(--color-primary);
+}
+
+.home-card h2 {
+  font-size: clamp(1.375rem, 2vw, 1.75rem);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+
+.home-card p,
+.home-details p {
+  color: var(--color-text-muted);
+  font-size: 1rem;
+  line-height: 1.55;
+}
+
+.home-card p {
+  max-width: 43ch;
+  margin-block: 8px clamp(20px, 2.5vw, 32px);
+}
+
+.home-card-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  color: var(--color-primary);
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+
+.home-card-link::after {
+  content: "";
+  width: 0.45em;
+  height: 0.45em;
+  border-top: 2px solid currentColor;
+  border-right: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.home-details {
+  margin-top: clamp(28px, 4vw, 48px);
+  padding-top: clamp(20px, 3vw, 28px);
+  border-top: 1px solid var(--color-border);
+}
+
+.home-details h2 {
+  margin-bottom: 6px;
+  font-size: 1.0625rem;
+  line-height: 1.35;
+}
+
+.home-details p {
+  max-width: 49ch;
+  font-size: 0.9375rem;
+}
+
+@media (max-width: 640px) {
+  .home-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .home-details {
+    row-gap: 20px;
+  }
+}
