@@ -81,3 +81,15 @@ export interface UserResponse {
   id: UUID;
   displayName: string;
 }
+
+export interface ConfirmationResponse {
+  participantId: UUID;
+  winnerId: UUID;
+  createdAt: string;
+}
+
+export interface ChallengeViewResponse {
+  challenge: ChallengeResponse;
+  confirmations: ConfirmationResponse[];
+  winnerId: UUID | null;
+}

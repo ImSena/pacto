@@ -4,7 +4,7 @@
 
 ## Sobre o projeto
 
-O PACTO é uma aplicação full stack em desenvolvimento, na qual participantes podem criar desafios, reservar créditos fictícios e confirmar resultados.
+O PACTO é uma aplicação full stack na qual participantes podem criar e aceitar desafios, reservar créditos fictícios, confirmar resultados e acompanhar os saldos e lançamentos de suas carteiras. O fluxo de negócio do MVP está integrado à interface React.
 
 O principal objetivo do projeto é explorar e demonstrar conceitos de engenharia de software relacionados à confiabilidade de sistemas que processam operações financeiras, incluindo:
 
@@ -127,13 +127,16 @@ O backend é um monólito modular Spring Boot, organizado por responsabilidades 
 
 A persistência utiliza PostgreSQL, com esquema gerenciado por migrations Flyway.
 
-O frontend utiliza React e TypeScript, com integração à API REST em desenvolvimento.
+O frontend utiliza React e TypeScript, integrado à API REST para seleção de participantes, consulta de carteiras e gerenciamento do ciclo de vida dos desafios. As consultas e os comandos possuem responsabilidades separadas: a leitura recupera o estado atual, enquanto a escrita permanece protegida por idempotência e transações.
 
 ### Visão arquitetural
 
 ```mermaid
 flowchart TD
+    UI[React / TypeScript]
     Client[HTTP Client]
+    QueryController[Challenge Query Controller]
+    QueryService[Challenge Query Service]
     Controller[Challenge Controller]
     Idempotency[Idempotency Service]
     Challenge[Challenge Service]
@@ -143,7 +146,11 @@ flowchart TD
     JPA[Spring Data JPA / Hibernate]
     DB[(PostgreSQL)]
 
-    Client --> Controller
+    UI --> Client
+    Client -->|GET challenges| QueryController
+    QueryController --> QueryService
+    QueryService --> JPA
+    Client -->|POST commands| Controller
     Controller --> Idempotency
     Idempotency --> JDBC
     Idempotency --> Challenge
@@ -166,6 +173,9 @@ O projeto prioriza:
 - Integridade financeira garantida por regras de domínio, transações e restrições de persistência.
 - Ausência de dependências distribuídas desnecessárias.
 - Testabilidade das operações críticas.
+- Separação entre serviços de leitura e comandos de alteração de desafios.
+- Consultas de desafios e confirmações em um snapshot transacional consistente.
+- Preservação de chaves e payloads de operações pendentes no cliente.
 
 Não são utilizados microserviços, Redis ou mecanismos de sincronização distribuída nesta versão.
 
@@ -781,7 +791,7 @@ Em outro terminal, a partir da raiz do repositório:
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -804,6 +814,7 @@ camadas com responsabilidades distintas.
 | `hooks`      | Abstrações reutilizáveis do React.          |
 | `pages`      | Telas e funcionalidades da aplicação.       |
 | `styles`     | Identidade visual e estilos compartilhados. |
+| `utils`      | Formatação, regras de apresentação e armazenamento de comandos pendentes. |
 
 A comunicação com o backend utiliza a Fetch API através
 de um cliente HTTP centralizado.
@@ -849,8 +860,7 @@ ou autorização real.
 | `/challenges` | Página de desafios.    |
 | Demais rotas  | Página não encontrada. |
 
-A estrutura visual, a navegação e a integração funcional
-da carteira estão implementadas.
+A estrutura visual, a navegação, o dashboard financeiro e o gerenciamento de desafios estão integrados ao backend.
 
 ### Dashboard financeiro
 
@@ -889,12 +899,74 @@ A consulta utiliza o endpoint:
 A paginação é realizada no servidor, utilizando os
 metadados retornados pelo Spring Data.
 
+### Gerenciamento de desafios
+
+A página `/challenges` permite executar o ciclo de vida completo dos desafios entre os participantes de demonstração.
+
+A interface disponibiliza:
+
+- Criação de desafios com validação de título, convidado e contribuição inteira positiva.
+- Listagem de desafios do participante ativo e filtros locais por situação.
+- Aceite pelo convidado, com reserva atômica de créditos no backend.
+- Cancelamento pelo criador antes do aceite, sem movimentação contábil.
+- Confirmação individual do vencedor com seleção restrita aos participantes.
+- Acompanhamento das confirmações registradas.
+- Visualização do vencedor oficial, da liquidação ou dos resultados divergentes.
+- Indicação dos créditos mantidos em custódia em caso de disputa.
+
+| Estado | Criador | Convidado |
+| --- | --- | --- |
+| `OPEN` | Cancelar | Aceitar |
+| `ACCEPTED` | Confirmar resultado | Confirmar resultado |
+| `AWAITING_RESULT` | Confirmar, se ainda não confirmou | Confirmar, se ainda não confirmou |
+| `SETTLED` | Nenhuma ação | Nenhuma ação |
+| `DISPUTED` | Nenhuma ação | Nenhuma ação |
+| `CANCELLED` | Nenhuma ação | Nenhuma ação |
+
+A matriz de ações é utilizada para orientar a apresentação dos controles. O backend continua responsável por validar o ator, as transições de estado e as condições financeiras de cada operação.
+
+### Consulta de desafios
+
+| Método | Endpoint | Responsabilidade |
+| --- | --- | --- |
+| GET | `/api/challenges` | Listar os desafios do participante ativo. |
+| GET | `/api/challenges/{challengeId}` | Consultar um desafio específico. |
+
+Ambos os endpoints exigem o header `X-Actor-Id`, sem exigir chave de idempotência. A listagem é restrita aos desafios dos quais o ator participa e a consulta individual rejeita atores que não são participantes. Atores inexistentes são rejeitados com HTTP 403; desafios inexistentes retornam HTTP 404 para um ator válido.
+
+O `ChallengeQueryController` e o `ChallengeQueryService` separam as consultas das operações de escrita. O serviço utiliza transações `readOnly` com isolamento `REPEATABLE_READ` para recuperar desafios e confirmações em um mesmo snapshot do PostgreSQL.
+
+As confirmações são consultadas em lote para evitar o problema N+1 na listagem. Os desafios são ordenados por data de criação e UUID, em ordem decrescente.
+
+O contrato `ChallengeViewResponse` reúne:
+
+- `challenge`: dados e estado do desafio.
+- `confirmations`: confirmações persistidas, com participante, vencedor indicado e data de registro.
+- `winnerId`: vencedor oficial apenas quando o desafio está liquidado.
+
+O contrato de leitura é separado do `ChallengeResponse` utilizado nas respostas dos comandos idempotentes. Dessa forma, a consulta ao estado atual não modifica o formato das respostas históricas já persistidas.
+
+### Idempotência no frontend
+
+O frontend gera a chave de cada operação lógica com `crypto.randomUUID()` antes do primeiro envio. O cliente HTTP recebe a chave, sem gerar uma nova a cada requisição.
+
+A criação e as demais ações mantêm registros pendentes separados por participante no `sessionStorage`. Os registros preservam o ator, a chave, o tipo de operação (explícito para as ações e implícito para a criação), o identificador do desafio quando aplicável e o payload original, incluindo o vencedor nas confirmações.
+
+Os controles de envio e as referências síncronas utilizadas pelos componentes e hooks reduzem submissões simultâneas dentro da mesma interface. O comando pendente é armazenado antes do POST; se o armazenamento falhar, o envio não é iniciado.
+
+Em caso de falha de rede ou resultado incerto, os dados do comando são preservados e os campos relevantes permanecem bloqueados para retry manual. A operação pode ser recuperada após recarregamento da página na mesma sessão da aba, selecionando novamente o participante correspondente.
+
+Após uma resposta bem-sucedida, o cliente tenta remover o registro pendente e consulta novamente a listagem para recuperar o estado atual. Isso evita utilizar uma resposta histórica de replay como representação definitiva do desafio. A carteira recupera os saldos e o extrato do backend quando consultada, sem alterações financeiras otimistas no cliente.
+
+A proteção definitiva contra efeitos duplicados permanece sob responsabilidade do serviço de idempotência e do PostgreSQL.
+
 ### Gerenciamento de consultas
 
-As consultas financeiras utilizam hooks especializados:
+As consultas de carteira e desafios utilizam hooks especializados:
 
 - `useWalletBalance`
 - `useWalletStatement`
+- `useChallenges`
 
 Esses hooks implementam:
 
@@ -966,6 +1038,8 @@ Utilizam Testcontainers com PostgreSQL 17 real para validar:
 - Persistência após reinicialização da aplicação.
 - Auditoria integral do estado persistido.
 - Integridade do ledger e conservação de créditos.
+- Consulta de desafios e confirmações, vencedor oficial, estados de disputa e cancelamento.
+- Rejeição de atores inexistentes ou não participantes e validação de headers obrigatórios nas consultas.
 
 Os testes de integração utilizam bancos de dados isolados, independentes do banco de desenvolvimento.
 
@@ -975,6 +1049,7 @@ Os testes de integração utilizam bancos de dados isolados, independentes do ba
 | -------------------------------------- | ------------------------------------------------------ |
 | `ChallengeIntegrationTest`             | Criação, aceite e atomicidade dos desafios.            |
 | `ChallengeResolutionIntegrationTest`   | Confirmações, disputas e liquidações.                  |
+| `ChallengeQueryIntegrationTest`        | Listagem, consulta individual, estados e restrições de acesso. |
 | `LedgerIntegrationTest`                | Persistência e operações contábeis.                    |
 | `IdempotencyRepositoryIntegrationTest` | Persistência e atomicidade dos registros idempotentes. |
 | `ChallengeIdempotencyIntegrationTest`  | Idempotência através da API HTTP.                      |
@@ -990,6 +1065,12 @@ Com o Docker em execução, acesse o diretório `backend`:
 ```bash
 cd backend
 ./mvnw clean verify
+```
+
+### Executar os testes de consulta de desafios
+
+```bash
+./mvnw -Dtest=ChallengeQueryIntegrationTest test
 ```
 
 ### Executar os testes de idempotência
@@ -1046,9 +1127,22 @@ A partir da raiz do repositório:
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run build
+npm run lint
 ```
+
+### Validação funcional integrada
+
+Com o backend e o frontend em execução, utilize os participantes de demonstração para verificar:
+
+- Criação, aceite, cancelamento e confirmações pela interface.
+- Liquidação após resultados concordantes e disputa após resultados divergentes.
+- Atualização de saldos e lançamentos contábeis ao consultar a carteira.
+- Filtros de desafios, paginação do extrato e troca de participante.
+- Preservação da chave e do payload em retries manuais e recarregamentos da página.
+
+As verificações funcionais do navegador complementam os testes automatizados do backend; o build e o lint do frontend não substituem testes de comportamento.
 
 ## Limitações
 
@@ -1060,7 +1154,6 @@ Este é um projeto educacional e de portfólio.
 - Não há depósitos, saques, pagamentos reais ou integração bancária.
 - O MVP utiliza usuários fixos de demonstração, sem autenticação real.
 - Resultados contestados permanecem com créditos em custódia, sem resolução administrativa nesta versão.
-- O frontend ainda está em desenvolvimento.
 
 ### Limitações técnicas
 
@@ -1068,6 +1161,12 @@ Este é um projeto educacional e de portfólio.
 - Respostas de erro não são persistidas como resultados idempotentes.
 - A ordenação determinística dos bloqueios reduz o risco de deadlocks, mas não elimina todos os possíveis cenários de contenção.
 - A comparação de snapshots verifica o estado persistido observado nos cenários de teste, não alterações transitórias entre consultas ou efeitos externos.
+- As consultas de saldo e extrato são independentes e podem representar momentos distintos do estado persistido durante operações concorrentes.
+- A listagem de desafios ainda não possui paginação no servidor; os filtros são aplicados no navegador.
+- O `sessionStorage` preserva comandos pendentes durante recarregamentos na mesma sessão da aba, mas não garante recuperação após seu encerramento nem coordenação entre abas.
+- Os retries do frontend são manuais; o cliente ainda não aplica automaticamente o intervalo indicado pelo header `Retry-After`.
+- Uma operação com resultado incerto pode permanecer pendente mesmo após uma rejeição em tentativa posterior, exigindo recuperação conservadora.
+- As confirmações retornadas pela API não possuem sigilo; a interface exibe os vencedores indicados individualmente apenas após liquidação ou disputa.
 
 ### Limitações da validação
 
@@ -1077,6 +1176,8 @@ Este é um projeto educacional e de portfólio.
 - A reinicialização da aplicação ocorre através de contextos Spring Boot independentes dentro da mesma JVM.
 - A recuperação após encerramento abrupto do processo Java ainda não foi validada.
 - Falhas físicas do banco de dados e interrupções reais de conexões TCP não são simuladas pelos testes atuais.
+- Os testes de consulta de desafios verificam os estados persistidos, mas não exercitam especificamente escritas concorrentes durante a leitura do snapshot.
+- A validação funcional do frontend é manual; não há uma suíte automatizada de testes de interface nesta versão.
 
 O sistema não deve ser utilizado como serviço financeiro de produção.
 

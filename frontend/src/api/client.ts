@@ -99,9 +99,11 @@ async function request<T>(
 export function get<T>(
   path: string,
   signal?: AbortSignal,
+  headers?: HeadersInit,
 ): Promise<ApiResponse<T>> {
   return request<T>(path, {
     method: "GET",
+    headers: headers ?? {},
     signal: signal ?? null,
   });
 }
