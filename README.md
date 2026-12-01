@@ -946,19 +946,19 @@ O contrato `ChallengeViewResponse` reúne:
 
 O contrato de leitura é separado do `ChallengeResponse` utilizado nas respostas dos comandos idempotentes. Dessa forma, a consulta ao estado atual não modifica o formato das respostas históricas já persistidas.
 
-### Idempotência no frontend
+### Comandos, idempotência e recuperação no frontend
 
-O frontend gera a chave de cada operação lógica com `crypto.randomUUID()` antes do primeiro envio. O cliente HTTP recebe a chave, sem gerar uma nova a cada requisição.
+Criação, aceite, cancelamento e confirmação usam o mesmo mecanismo de envio. Cada participante pode ter uma criação e uma ação pendentes. O frontend gera uma chave com `crypto.randomUUID()` no início de cada comando e persiste o ator, a operação, o identificador do desafio quando aplicável, a chave e o payload antes do POST. O gerenciador bloqueia envios simultâneos do mesmo registro durante navegação, desmontagem da tela e troca de participante.
 
-A criação e as demais ações mantêm registros pendentes separados por participante no `sessionStorage`. Os registros preservam o ator, a chave, o tipo de operação (explícito para as ações e implícito para a criação), o identificador do desafio quando aplicável e o payload original, incluindo o vencedor nas confirmações.
+O `sessionStorage` mantém os registros compatíveis com as chaves anteriores `pacto:pending:create-challenge:{actorId}` e `pacto:pending:challenge-action:{actorId}`. Após recarregar a página ou voltar ao participante, o usuário pode repetir o comando com o payload bloqueado. A nova tentativa utiliza a mesma chave, o mesmo ator, o mesmo alvo e o mesmo payload. Se a persistência falhar, o envio fica bloqueado. Registros inválidos ou incompatíveis são preservados para evitar substituir uma operação cujo resultado pode ser desconhecido.
 
-Os controles de envio e as referências síncronas utilizadas pelos componentes e hooks reduzem submissões simultâneas dentro da mesma interface. O comando pendente é armazenado antes do POST; se o armazenamento falhar, o envio não é iniciado.
+Falhas de rede, respostas inválidas, indisponibilidade transitória e erros inesperados do servidor preservam o comando. A interface diferencia validação, falta de permissão, recurso inexistente e conflitos. Os handlers usam o mesmo tipo de Problem Details para conflitos de saldo, estado, confirmação duplicada e idempotência. O detalhe textual orienta a mensagem em português, com fallback genérico. A decisão de encerrar uma operação usa o contexto da tentativa e o status HTTP confirmado pelo Problem Details, sem comparar mensagens.
 
-Em caso de falha de rede ou resultado incerto, os dados do comando são preservados e os campos relevantes permanecem bloqueados para retry manual. A operação pode ser recuperada após recarregamento da página na mesma sessão da aba, selecionando novamente o participante correspondente.
+Uma rejeição HTTP 400, 403, 404 ou 409, confirmada pelo Problem Details na primeira tentativa de uma chave recém-gerada, libera o registro. A primeira tentativa rejeitada por conflito de idempotência significa que a chave está associada a outro payload. Se já existia um registro pendente, uma rejeição posterior mantém o comando. A atualização manual da listagem ajuda a consultar o estado atual, mas esse estado não identifica qual chave produziu o resultado. O contrato atual pode deixar esses comandos pendentes sem uma forma segura de encerrá-los pela interface.
 
-Após uma resposta bem-sucedida, o cliente tenta remover o registro pendente e consulta novamente a listagem para recuperar o estado atual. Isso evita utilizar uma resposta histórica de replay como representação definitiva do desafio. A carteira recupera os saldos e o extrato do backend quando consultada, sem alterações financeiras otimistas no cliente.
+Os retries de comandos são manuais. Um `Retry-After` válido, em segundos ou data HTTP, bloqueia o reenvio até o prazo informado. O prazo é persistido junto ao registro para sobreviver ao recarregamento. Valores ausentes, inválidos ou já expirados deixam o retry disponível. Se a gravação do prazo falhar, o bloqueio continua em memória enquanto a aplicação permanece carregada.
 
-A proteção definitiva contra efeitos duplicados permanece sob responsabilidade do serviço de idempotência e do PostgreSQL.
+Um sucesso confirmado é exibido mesmo se a remoção do registro ou a consulta seguinte falhar. A listagem consulta novamente o backend e ignora o corpo histórico do POST para atualizar os dados exibidos. A carteira consulta o backend para obter saldos e extrato. O serviço de idempotência e o PostgreSQL continuam responsáveis pela proteção contra efeitos duplicados.
 
 ### Gerenciamento de consultas
 
@@ -1130,7 +1130,10 @@ cd frontend
 npm ci
 npm run build
 npm run lint
+npm test
 ```
+
+Os testes de frontend usam o executor nativo do Node.js 25, conforme `.tool-versions`. Exercitam os contratos no gerenciador de comandos e no cliente HTTP com substitutos de `fetch` e `sessionStorage`, incluindo concorrência de envio, recuperação de registros anteriores, falhas de armazenamento e `Retry-After`. A regressão transacional e financeira é executada no backend com Docker e Testcontainers.
 
 ### Validação funcional integrada
 
@@ -1140,7 +1143,8 @@ Com o backend e o frontend em execução, utilize os participantes de demonstra�
 - Liquidação após resultados concordantes e disputa após resultados divergentes.
 - Atualização de saldos e lançamentos contábeis ao consultar a carteira.
 - Filtros de desafios, paginação do extrato e troca de participante.
-- Preservação da chave e do payload em retries manuais e recarregamentos da página.
+- Preservação da chave e do payload em retries manuais, navegação, recarregamento e troca de participante durante o envio.
+- Falha e retry de consultas, troca rápida de participante, bloqueio durante `Retry-After` e sucesso de POST seguido de falha da listagem.
 
 As verificações funcionais do navegador complementam os testes automatizados do backend; o build e o lint do frontend não substituem testes de comportamento.
 
@@ -1164,7 +1168,6 @@ Este é um projeto educacional e de portfólio.
 - As consultas de saldo e extrato são independentes e podem representar momentos distintos do estado persistido durante operações concorrentes.
 - A listagem de desafios ainda não possui paginação no servidor; os filtros são aplicados no navegador.
 - O `sessionStorage` preserva comandos pendentes durante recarregamentos na mesma sessão da aba, mas não garante recuperação após seu encerramento nem coordenação entre abas.
-- Os retries do frontend são manuais; o cliente ainda não aplica automaticamente o intervalo indicado pelo header `Retry-After`.
 - Uma operação com resultado incerto pode permanecer pendente mesmo após uma rejeição em tentativa posterior, exigindo recuperação conservadora.
 - As confirmações retornadas pela API não possuem sigilo; a interface exibe os vencedores indicados individualmente apenas após liquidação ou disputa.
 
@@ -1177,7 +1180,7 @@ Este é um projeto educacional e de portfólio.
 - A recuperação após encerramento abrupto do processo Java ainda não foi validada.
 - Falhas físicas do banco de dados e interrupções reais de conexões TCP não são simuladas pelos testes atuais.
 - Os testes de consulta de desafios verificam os estados persistidos, mas não exercitam especificamente escritas concorrentes durante a leitura do snapshot.
-- A validação funcional do frontend é manual; não há uma suíte automatizada de testes de interface nesta versão.
+- Os testes automatizados do frontend cobrem o gerenciador de comandos e o cliente HTTP. A interação e a apresentação no navegador são verificadas manualmente.
 
 O sistema não deve ser utilizado como serviço financeiro de produção.
 
