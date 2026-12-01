@@ -13,7 +13,7 @@ registerHooks({
   },
 });
 
-const { commandSnapshot, executeCommand, restoreCommand } = await import("../src/utils/challengeCommands.ts");
+const { commandSnapshot, executeCommand, restoreActionCommands, restoreCommand } = await import("../src/utils/challengeCommands.ts");
 const { commandStorageKey, decodePendingCommand } = await import("../src/utils/pendingCommand.ts");
 const { apiErrorMessage, retryDeadline } = await import("../src/api/errors.ts");
 const { ApiError, InvalidResponseError, NetworkError } = await import("../src/api/client.ts");
@@ -52,6 +52,8 @@ function setup(t, id, slot) {
     return implementation(...args);
   });
   const restoreStorage = stub(globalThis, "sessionStorage", {
+    get length() { return storage.size; },
+    key: (index) => [...storage.keys()][index] ?? null,
     getItem: (key) => storage.get(key) ?? null,
     setItem: (key, value) => storage.set(key, value),
     removeItem: (key) => storage.delete(key),
@@ -209,6 +211,69 @@ test("idempotency conflict after recovery keeps the legacy key and differs from 
   await submit();
   assert.match(state().error, /chave de idempotência/);
   assert.equal(JSON.parse(storage.get(key)).context.idempotencyKey, context.idempotencyKey);
+});
+
+test("a legacy pending accept with insufficient balance does not block accepting another challenge", async (t) => {
+  const id = randomUUID();
+  const { key, storage, calls, setFetch } = setup(t, id, "action");
+  const newChallengeId = randomUUID();
+  const context = { actorId: id, idempotencyKey: randomUUID() };
+  const legacy = { action: "accept", challengeId, title, context };
+  storage.set(key, JSON.stringify(legacy));
+
+  const current = (target) => commandSnapshot(commandStorageKey(id, "action", target)) ??
+    restoreCommand(id, "action", target);
+  const sendAction = (target, draft) => executeCommand(id, "action", current(target), draft, target);
+
+  setFetch(() => Promise.resolve(rejection(409, "Insufficient available balance to accept challenge")));
+  await sendAction(challengeId);
+  assert.match(current(challengeId).error, /Saldo disponível insuficiente/);
+  assert.equal(current(challengeId).pending.context.idempotencyKey, context.idempotencyKey);
+
+  setFetch(() => Promise.resolve(jsonResponse({ ...challenge, id: newChallengeId, status: "ACCEPTED" })));
+  await sendAction(newChallengeId, { action: "accept", challengeId: newChallengeId, title });
+  assert.equal(calls[1][0], `/api/challenges/${newChallengeId}/accept`);
+  assert.notEqual(calls[1][1].headers.get("Idempotency-Key"), context.idempotencyKey);
+  assert.match(current(newChallengeId).success, /aceito/);
+  assert.equal(restoreActionCommands(id).states.get(challengeId).pending.context.idempotencyKey,
+    context.idempotencyKey);
+  assert.equal(restoreActionCommands(id).states.has(newChallengeId), false);
+
+  setFetch(() => Promise.resolve(jsonResponse({ ...challenge, status: "ACCEPTED" })));
+  await sendAction(challengeId);
+  assert.equal(calls[2][0], `/api/challenges/${challengeId}/accept`);
+  assert.equal(calls[2][1].headers.get("Idempotency-Key"), context.idempotencyKey);
+  assert.equal(storage.has(key), false);
+});
+
+test("two challenge actions can remain pending and be recovered independently", async (t) => {
+  const id = randomUUID();
+  const { calls, setFetch } = setup(t, id, "action");
+  const targets = [challengeId, randomUUID()];
+  let rejectFirst;
+  setFetch(() => calls.length === 1
+    ? new Promise((_, reject) => { rejectFirst = reject; })
+    : Promise.reject(new TypeError("offline")));
+  const sendAction = (target) => {
+    const key = commandStorageKey(id, "action", target);
+    const state = commandSnapshot(key) ?? restoreCommand(id, "action", target);
+    return executeCommand(id, "action", state, { action: "accept", challengeId: target, title }, target);
+  };
+
+  const first = sendAction(targets[0]);
+  await sendAction(targets[0]);
+  await sendAction(targets[1]);
+  rejectFirst(new TypeError("connection lost"));
+  await first;
+
+  assert.equal(calls.length, 2);
+  const { states, storageError } = restoreActionCommands(id);
+  assert.equal(storageError, null);
+  assert.deepEqual([...states.keys()], targets);
+  for (const target of targets) {
+    assert.equal(states.get(target).pending.challengeId, target);
+  }
+  assert.equal(restoreActionCommands(randomUUID()).states.size, 0);
 });
 
 test("invalid storage records and rejected writes block fetch without discarding the previous bytes", async (t) => {

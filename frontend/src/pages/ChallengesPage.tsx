@@ -24,9 +24,8 @@ interface ChallengesContentProps {
 
 function ChallengesContent({ activeUser, users }: ChallengesContentProps) {
   const createCommand = useChallengeCommand(activeUser.id, "create");
-  const actionCommand = useChallengeCommand(activeUser.id, "action");
-  const actions = useChallengeActions(activeUser.id, actionCommand);
-  const { state, reload, challenges } = useChallenges(activeUser.id, createCommand.refresh + actionCommand.refresh);
+  const actions = useChallengeActions(activeUser.id);
+  const { state, reload, challenges } = useChallenges(activeUser.id, createCommand.refresh + actions.refresh);
 
   const [selection, setSelection] = useState<{ filter: ChallengeFilter; creation: number }>({ filter: "all", creation: 0 });
   const creation = createCommand.confirmations;
@@ -135,10 +134,8 @@ function ChallengesContent({ activeUser, users }: ChallengesContentProps) {
                   view={view}
                   actorId={activeUser.id}
                   users={users}
-                  actionsDisabled={actions.actionsDisabled || state.status !== "ready"}
-                  pendingAction={actions.pending?.challengeId === view.challenge.id
-                    ? actions.pending.action
-                    : undefined}
+                  actionsDisabled={actions.isBlocked(view.challenge.id) || state.status !== "ready"}
+                  pendingAction={actions.pendingActions.get(view.challenge.id)?.action}
                   onAction={actions.selectAction}
                 />
               ))}

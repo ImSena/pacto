@@ -30,8 +30,9 @@ export type PendingCommand = CommandDraft & {
 
 export type CommandSlot = "create" | "action";
 
-export function commandStorageKey(actorId: UUID, slot: CommandSlot) {
-  return `pacto:pending:${slot === "create" ? "create-challenge" : "challenge-action"}:${actorId}`;
+export function commandStorageKey(actorId: UUID, slot: CommandSlot, challengeId?: UUID) {
+  const base = `pacto:pending:${slot === "create" ? "create-challenge" : "challenge-action"}:${actorId}`;
+  return challengeId === undefined ? base : `${base}:${challengeId}`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

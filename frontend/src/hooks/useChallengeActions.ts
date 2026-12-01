@@ -1,34 +1,56 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { UUID, ChallengeViewResponse } from "../api/types";
 import { getChallengeAction } from "../utils/challenge";
-import type { ChallengeActionSelection, ChallengeWriteAction } from "../utils/pendingCommand";
-import type { ChallengeCommand } from "./useChallengeCommand";
+import {
+  actionCommandSnapshots, clearCommandFeedback, commandRevision, idleCommand,
+  restoreActionCommands, subscribeToCommands,
+} from "../utils/challengeCommands";
+import type { ActionCommand, ChallengeActionSelection, ChallengeWriteAction } from "../utils/pendingCommand";
+import { useCommandControls } from "./useChallengeCommand";
 
 export type ChallengeActionsResult = ReturnType<typeof useChallengeActions>;
 
-export function useChallengeActions(actorId: UUID, command: ChallengeCommand) {
+export function useChallengeActions(actorId: UUID) {
   const [selection, setSelection] = useState<ChallengeActionSelection | null>(null);
   const [actionTrigger, setActionTrigger] = useState<HTMLElement | null>(null);
+  const [restored] = useState(() => restoreActionCommands(actorId));
+  useSyncExternalStore(subscribeToCommands, commandRevision);
+
+  const states = new Map([...restored.states, ...actionCommandSnapshots(actorId)]);
+  const selectedId = selection?.challengeId;
+  const selectedState = selectedId === undefined ? idleCommand : states.get(selectedId) ?? idleCommand;
+  const command = useCommandControls(actorId, "action", selectedState, selectedId);
   const pending = command.pending?.action === "create" ? null : command.pending;
   const currentAction = pending ?? selection;
-  const actionsDisabled = currentAction !== null || command.submitting || command.storageError !== null;
 
-  function resumeAction(trigger: HTMLElement) {
-    if (!pending) return;
-    setSelection(pending);
+  const pendingActions = new Map<UUID, ActionCommand>();
+  for (const [challengeId, state] of states) {
+    if (state.pending && state.pending.action !== "create") {
+      pendingActions.set(challengeId, state.pending);
+    }
+  }
+
+  function isBlocked(challengeId: UUID) {
+    return restored.storageError !== null || Boolean(states.get(challengeId)?.storageError);
+  }
+
+  function resumeAction(challengeId: UUID, trigger: HTMLElement) {
+    const stored = pendingActions.get(challengeId);
+    if (!stored) return;
+    setSelection(stored);
     setActionTrigger(trigger);
   }
 
   function selectAction(view: ChallengeViewResponse, action: ChallengeWriteAction, trigger: HTMLElement) {
     const { id: challengeId, title, creatorId, inviteeId } = view.challenge;
-    if (pending?.action === action && pending.challengeId === challengeId) {
-      resumeAction(trigger);
+    if (pendingActions.get(challengeId)?.action === action) {
+      resumeAction(challengeId, trigger);
       return;
     }
 
-    if (actionsDisabled || getChallengeAction(view, actorId) !== action) return;
+    if (isBlocked(challengeId) || getChallengeAction(view, actorId) !== action) return;
 
-    command.clearFeedback();
+    clearCommandFeedback(actorId, "action", challengeId);
     setActionTrigger(trigger);
     setSelection(action === "confirm"
       ? { action, challengeId, title, creatorId, inviteeId, winnerId: null }
@@ -59,8 +81,10 @@ export function useChallengeActions(actorId: UUID, command: ChallengeCommand) {
   }
 
   return {
-    command, currentAction, hasPending: pending !== null, actionsDisabled, pending,
-    actionTrigger, resumeAction,
+    command, currentAction, hasPending: pending !== null, pendingActions,
+    storageError: restored.storageError ?? [...states.values()].find((state) => state.storageError)?.storageError,
+    refresh: [...states.values()].reduce((total, state) => total + state.refresh, 0),
+    isBlocked, actionTrigger, resumeAction,
     selectAction, selectWinner, dismissSelection, execute,
   };
 }

@@ -51,26 +51,29 @@ export function ChallengeActionPanel({
     execute,
   } = actions;
 
-  const { submitting, error, success, storageError, coolingDown } = command;
-
-  if (currentAction === null && error === null && storageError === null) return null;
+  const { submitting, success, storageError, coolingDown } = command;
 
   if (currentAction === null || actionTrigger === null) {
+    if (!actions.storageError && actions.pendingActions.size === 0) return null;
     return (
       <div className="challenge-action-container">
-        <CommandFeedback command={command} />
-        {hasPending && currentAction !== null && (
-          <div>
+        {actions.storageError && (
+          <div className="challenge-form-feedback challenge-form-feedback--error" role="alert">
+            {actions.storageError}
+          </div>
+        )}
+        {[...actions.pendingActions].map(([challengeId, pending]) => (
+          <div key={challengeId}>
             <button
               className="challenge-secondary-button"
               type="button"
               aria-haspopup="dialog"
-              onClick={(event) => resumeAction(event.currentTarget)}
+              onClick={(event) => resumeAction(challengeId, event.currentTarget)}
             >
-              {actionTitles[currentAction.action]} — retomar em {currentAction.title}
+              {actionTitles[pending.action]} — retomar em {pending.title}
             </button>
           </div>
-        )}
+        ))}
       </div>
     );
   }

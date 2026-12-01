@@ -4,6 +4,7 @@ import {
   clearCommandFeedback, commandSnapshot, executeCommand, restoreCommand, subscribeToCommands,
 } from "../utils/challengeCommands";
 import { commandStorageKey } from "../utils/pendingCommand";
+import type { CommandState } from "../utils/challengeCommands";
 import type { CommandDraft, CommandSlot } from "../utils/pendingCommand";
 
 // The caller is keyed by actor. In-flight commands outlive the mounted view.
@@ -14,6 +15,15 @@ export function useChallengeCommand(actorId: UUID, slot: CommandSlot) {
     subscribeToCommands,
     () => commandSnapshot(key) ?? initial,
   );
+  return useCommandControls(actorId, slot, state);
+}
+
+export function useCommandControls(
+  actorId: UUID,
+  slot: CommandSlot,
+  state: CommandState,
+  challengeId?: UUID,
+) {
   const retryAt = state.pending?.retryAt ?? 0;
   const [elapsedDeadline, setElapsedDeadline] = useState(0);
 
@@ -36,8 +46,8 @@ export function useChallengeCommand(actorId: UUID, slot: CommandSlot) {
   return {
     ...state,
     coolingDown: retryAt > 0 && retryAt !== elapsedDeadline,
-    execute: (draft?: CommandDraft) => executeCommand(actorId, slot, state, draft),
-    clearFeedback: () => clearCommandFeedback(actorId, slot),
+    execute: (draft?: CommandDraft) => executeCommand(actorId, slot, state, draft, challengeId),
+    clearFeedback: () => clearCommandFeedback(actorId, slot, challengeId),
   };
 }
 
